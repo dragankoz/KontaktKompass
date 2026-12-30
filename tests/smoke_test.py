@@ -2,7 +2,7 @@
 
     python tests/smoke_test.py PROGRAM        (the built KontaktKompass, or KontaktKompass.exe)
 """
-import json, os, shutil, sqlite3, struct, subprocess, sys, tempfile
+import json, os, shutil, sqlite3, struct, subprocess, sys, tempfile, zlib
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -19,6 +19,57 @@ def ni_file(author="", vendor="", tags=(), gap=0):
     block = b"DSIN" + u32(0x6C) + struct.pack("<Q", 16 + len(inner)) + inner
     body = u32(1) + b"hsin" + bytes(200 + gap) + block + b"rest" * 50
     return struct.pack("<Q", 8 + len(body)) + body
+
+
+def fast_lz(data):
+    """Literals, and one long and one near repeat, to test both kinds of copies."""
+    out, first = b"", True
+    def literals(d):
+        nonlocal out, first
+        for i in range(0, len(d), 32):
+            part = d[i:i + 32]
+            out += bytes([len(part) - 1 | (0x20 if first else 0)]) + part
+            first = False
+    literals(data[:40])
+    at = 40
+    while at < len(data):
+        n = 0
+        while at + n < len(data) and data[at + n] == data[at + n - 1] and n < 600: n += 1
+        if n >= 9:                                                    # copy from 1 back, length with extension bytes
+            rest = n - 9
+            out += bytes([7 << 5]) + b"\xff" * (rest // 255) + bytes([rest % 255, 0])
+            at += n
+            continue
+        end = at + 1
+        while end < len(data) and end - at < 32 and data[end:end + 9] != data[end:end + 1] * 9: end += 1
+        literals(data[at:end])
+        at = end
+    return out
+
+
+chunk = lambda id, d: struct.pack("<HI", id, len(d)) + d
+block = lambda d: u32(len(d)) + d
+thing = lambda public, children=b"": b"\x01" + struct.pack("<H", 1) + block(b"private") + block(public) + block(children)
+
+
+def instrument(groups, samples, version=3, old=False, encrypted=False):
+    """The layout described in Inside.cs."""
+    parts = lambda f: u32(3) + b"\x02" + text("Samples") + b"\x03" + b"\x04" + text(f)
+    if version == 3:
+        files = u32(len(samples)) + b"".join(bytes(8) + parts(f) + bytes(20) for f in samples)
+    else:
+        files = u32(1) + parts("res.nkr") + u32(len(samples)) + b"".join(map(parts, samples))
+    program = chunk(0x28, thing(text("Program"), chunk(0x06, b"script") + chunk(0x33, u32(len(groups)) + b"".join(thing(text(g) + b"more") for g in groups))))
+    if old:
+        packed = fast_lz(program + chunk(0x3D, files))
+        return b"\x12\x90\xa8\x7f" + u32(len(packed)) + struct.pack("<H", 0x110) + bytes(212) + packed
+    stream = program + chunk(0x4B, struct.pack("<H", version) + files)
+    inner = u32(1) + b"hsin" + bytes(900) + b"DSIN" + u32(0x6D, 1) + b"xx" + b"DSIN" + u32(1) + bytes(20) + u32(len(stream), 0) + stream
+    inner = struct.pack("<Q", 8 + len(inner)) + inner
+    packed = fast_lz(inner)
+    if encrypted:
+        packed = bytes(x ^ 0xA5 for x in packed)
+    return ni_file() + b"DSIN" + u32(0x73) + bytes(12) + b"DSIN" + u32(1) + bytes(12) + b"\x01" + u32(len(inner), len(packed)) + packed
 
 
 def put(path, data=b""):
@@ -87,9 +138,17 @@ try:
     put(b / "Extra" / "RIFF BOX Snapshots" / "01 Dry" / "Nylon One.nksn", ni_file())
     put(b / "Extra" / "Guitars" / "Arpeggio.nki", ni_file(tags=["Guitar"]))
 
+    boom = [f"XY - Ruined Boom {i} V {v}.ncw" for i in range(1, 9) for v in (1, 2)]
+    put(b / "By Hand" / "01. Menu One.nki", instrument(["Ruined Boom 1", "Ruined Boom 2", "Group 3"], boom + ["Tiny Zap C#3.wav"]))
+    put(b / "By Hand" / "02. Menu Two.nki", instrument(["Glass Shard"], ["Glass Shard 01.wav"], version=2))
+    put(b / "By Hand" / "03. Menu Three.nki", instrument(["Rusty Gate"], ["Rusty Gate.aif"], old=True))
+    put(b / "By Hand" / "04. Menu Four.nki", instrument(["Secret Thing"], ["Secret Thing.wav"], encrypted=True))
+    xml = b'<K2_Container><K2_Group index="0" name="Wooden Knocks"/><V name="file_ex2" value="@d007SamplesF-001Knock Low 3.wav"/></K2_Container>'
+    put(b / "By Hand" / "05. Menu Five.nki", b"\x12\x90\xa8\x7f" + bytes(4) + struct.pack("<H", 0x100) + bytes(160) + zlib.compress(xml))
+
     out = run("index", "--root", a, "--root", b, "--db", db)
-    assert "20 sounds in 5 libraries (20 files read" in out, out
-    assert "20 sounds" in (out := run("index", "--db", db)) and "(0 files read" in out, out
+    assert "25 sounds in 6 libraries (25 files read" in out, out
+    assert "25 sounds" in (out := run("index", "--db", db)) and "(0 files read" in out, out
 
     s = Server(db)
     assert s.info["serverInfo"]["name"] == "kontakt-library"
@@ -109,6 +168,12 @@ try:
     assert "hybrid" not in s("library_overview")["maker_tags"]
     assert s("get_sound", sound="Loose One")["instrument"].endswith("Only.nki")
     assert s("get_sound", sound="Nylon One")["instrument"].endswith("Riff Box.nki")
+    r = s("search_sounds", text="ruined booms")["results"][0]                          # names inside an instrument
+    assert r["name"] == "01. Menu One" and r["inside"] == "ruined boom (2); xy ruined boom (16)", r
+    assert s("get_sound", sound="01. Menu One")["inside"] == "ruined boom (2); xy ruined boom (16); tiny zap", s("get_sound", sound="01. Menu One")
+    assert s.names(text="glass shard") == ["02. Menu Two"] and s.names(text="rusty gate") == ["03. Menu Three"] and s.names(text="secret") == []
+    assert s("get_sound", sound="05. Menu Five")["inside"] == "wooden knocks; knock low", s("get_sound", sound="05. Menu Five")
+    assert "one-shot (as hit)" not in str(s("search_sounds", text="ruined boom")) and s.names(tags=["one-shot"]) == []
     r = s("search_sounds", text="oboe")
     assert r["total_matches"] == 0 and r["total_loose_matches"] == 1, r
     assert s("search_sounds", text="dark tuba piano")["results"][0]["no_match_for"] == "tuba"
@@ -135,9 +200,9 @@ try:
     r = s("get_sound", sound=piano)
     assert r["snapshots"] == 1 and r["product"] == "Test Keys & Co" and r["company"] == "Test Company", r
     s("get_sound", fails=True, sound="nothing")
-    assert s("list_libraries")["total"] == 5 and s("list_libraries", query="company")["libraries"][0]["snapshots"] == 1
-    assert s("library_overview")["totals"]["sounds"] == 20
-    assert s("run_sql", sql="select count(*) from sounds")["rows"] == [[20]]
+    assert s("list_libraries")["total"] == 6 and s("list_libraries", query="company")["libraries"][0]["snapshots"] == 1
+    assert s("library_overview")["totals"]["sounds"] == 25
+    assert s("run_sql", sql="select count(*) from sounds")["rows"] == [[25]]
     for bad in ("delete from sounds", "drop table sounds", "attach 'x.db' as x", "pragma writable_schema = 1"):
         s("run_sql", fails=True, sql=bad)
     assert b"SECRET" not in db.read_bytes()
@@ -167,10 +232,10 @@ try:
     shutil.rmtree(a / "Old Drums" / "Loops")
     b.rename(tmp / "away")
     out = run("index", "--db", db, code=2)
-    assert "keeping 16 earlier entries" in out and "20 sounds in 5 libraries (2 files read, 1 removed" in out, out
+    assert "keeping 21 earlier entries" in out and "25 sounds in 6 libraries (2 files read, 1 removed" in out, out
     assert s.names(text="flute")[0] == "New Flute" and s.names(text="harpsichord")[0] == "Quiet Piano" and len(s.names(text="warm pad", library="pads")) == 8
     (tmp / "away").rename(b)
-    assert "20 sounds in 5 libraries (0 files read, 0 removed" in run("index", "--db", db)
+    assert "25 sounds in 6 libraries (0 files read, 0 removed" in run("index", "--db", db)
     assert "New Flute" in run("search", "flute", "--db", db)
     run("index", "--root", tmp / "nowhere", "--db", tmp / "other.db", code=1)
     s.p.stdin.close()

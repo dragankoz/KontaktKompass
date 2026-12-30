@@ -4,10 +4,10 @@ using ModelContextProtocol;
 namespace KontaktKompass.Serve;
 
 internal sealed record Sound(long Id, string Name, string Type, string Library, string Folder, string Path, string? Instrument, string? Preview,
-    string? Vendor, string? MakerTags, string? GuessedTags, string? Key, long? Bpm);
+    string? Vendor, string? MakerTags, string? GuessedTags, string? Key, long? Bpm, string? Inside);
 
-/// <summary>A result. Missing: words of the request that nothing in this sound matched. Loose: words matched only through a tag, "flute (as woodwind)".</summary>
-internal sealed record Hit(Sound Sound, double Score, List<string> Missing, List<string> Loose);
+/// <summary>A result. Missing: words of the request that nothing in this sound matched. Loose: words matched only through a tag, "flute (as woodwind)". Inside: names in the instrument that match.</summary>
+internal sealed record Hit(Sound Sound, double Score, List<string> Missing, List<string> Loose, List<string> Inside);
 
 internal sealed record Filters(string? Type = null, string? Library = null, string[]? Tags = null, string? Vendor = null, string? Instrument = null, string? Key = null,
     bool CompatibleKeys = false, double? Bpm = null, double BpmTolerance = 2, bool? HasPreview = null)
@@ -68,18 +68,27 @@ internal sealed class Store(string path)
         return c;
     }
 
-    public const string Columns = "s.id, s.name, s.type, l.name, s.folder, s.path, s.instrument, s.preview, coalesce(s.vendor, s.author, l.company), s.maker_tags, s.guessed_tags, s.key, s.bpm";
+    public const string Columns = "s.id, s.name, s.type, l.name, s.folder, s.path, s.instrument, s.preview, coalesce(s.vendor, s.author, l.company), s.maker_tags, s.guessed_tags, s.key, s.bpm, s.inside";
     public const string From = "sounds s join libraries l on l.id = s.library_id";
 
     public static Sound Read(SqliteDataReader r)
     {
         string? T(int i) => r.IsDBNull(i) ? null : r.GetString(i);
-        return new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), T(6), T(7), T(8), T(9), T(10), T(11), r.IsDBNull(12) ? null : r.GetInt64(12));
+        return new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), T(6), T(7), T(8), T(9), T(10), T(11), r.IsDBNull(12) ? null : r.GetInt64(12), T(13));
+    }
+
+    static string Stem(string plain) => plain.Length > 3 && plain[^1] == 's' ? plain[..^1] : plain;
+
+    /// <summary>The names inside an instrument that have the most of these words.</summary>
+    static List<string> InsideWith(string? inside, List<string> words)
+    {
+        var l = (inside ?? "").Split("; ").Select(p => (p, n: words.Count(w => (" " + p).Contains(" " + w, StringComparison.Ordinal)))).Where(p => p.n > 0).ToList();
+        return [.. l.Where(p => p.n == l.Max(x => x.n)).Select(p => p.p).Take(5)];
     }
 
     // Columns of sounds_fts, and how much a word found there says about the sound.
-    static readonly double[] Weight = [1.0, 0.8, 0.5, 0.95, 0.7, 0.35, 0.3];
-    const int Folder = 1, Maker = 3, Guessed = 4, LibraryGuessed = 5;
+    static readonly double[] Weight = [1.0, 0.8, 0.5, 0.95, 0.7, 0.35, 0.3, 0.6];
+    const int Folder = 1, Maker = 3, Guessed = 4, LibraryGuessed = 5, InsideNames = 7;
 
     public sealed record Match(long Id, double Score, List<string> Missing, List<string> Loose, string Name, string Library);
 
@@ -97,13 +106,13 @@ internal sealed class Store(string path)
         }
         else
         {
-            var terms = words.Select(w => (word: w, plain: Words.Plain(w), tags: Words.TagsOf(w).Select(Words.Plain).ToList(), kind: Words.IsKind(w), weight: Words.Importance(w))).ToList();
+            var terms = words.Select(w => (word: w, plain: Words.Plain(w), tags: Words.TagsOf(w).Concat(Words.LooseTagsOf(w)).Select(Words.Plain).ToList(), kind: Words.IsKind(w), weight: Words.Importance(w))).ToList();
             var allWeight = terms.Sum(t => t.weight);
             static string Quote(string s) => $"\"{s.Replace("\"", "")}\"";
-            var match = string.Join(" OR ", terms.SelectMany(t => t.tags.Select(Quote).Append(Quote(t.plain) + (t.plain.Length >= 3 ? "*" : ""))).Distinct());
+            var match = string.Join(" OR ", terms.SelectMany(t => t.tags.Select(Quote).Append(Quote(Stem(t.plain)) + (t.plain.Length >= 3 ? "*" : ""))).Distinct());
             where.Add($"sounds_fts match $p{args.Count}");
             args.Add(match);
-            using var c = Command(db, $"select s.id, s.name, l.name, sounds_fts.name, sounds_fts.folder, sounds_fts.library, maker, guessed, library_guessed, people, (select count(*) from tags where sound_id = s.id and source = 'maker') from sounds_fts join sounds s on s.id = sounds_fts.rowid join libraries l on l.id = s.library_id where {string.Join(" and ", where)}", args);
+            using var c = Command(db, $"select s.id, s.name, l.name, sounds_fts.name, sounds_fts.folder, sounds_fts.library, maker, guessed, library_guessed, people, sounds_fts.inside, (select count(*) from tags where sound_id = s.id and source = 'maker') from sounds_fts join sounds s on s.id = sounds_fts.rowid join libraries l on l.id = s.library_id where {string.Join(" and ", where)}", args);
             using var r = c.ExecuteReader();
             var fields = new string[Weight.Length];
             while (r.Read())
@@ -112,6 +121,8 @@ internal sealed class Store(string path)
                 double score = 0, covered = 0;
                 var weight = (double[])Weight.Clone();
                 weight[Maker] *= Math.Min(1, Math.Sqrt(8.0 / Math.Max(1, r.GetInt64(Weight.Length + 3))));
+                // One name among hundreds inside says less.
+                weight[InsideNames] *= Math.Clamp(Math.Sqrt(20.0 / (1 + fields[InsideNames].Length / 20.0)), 0.4, 1);
                 bool otherKind = Words.NamesFamily(fields[Maker]);
                 var (missing, loose) = (new List<string>(), new List<string>());
                 foreach (var t in terms)
@@ -121,6 +132,7 @@ internal sealed class Store(string path)
                     weight[Folder] = otherKind && t.kind && !t.tags.Append(t.plain).Any(k => fields[Maker].Contains($" {k} ", StringComparison.Ordinal)) ? 0.6 * Weight[Folder] : Weight[Folder];
                     for (int i = 0; i < fields.Length; i++)
                         if (fields[i].Contains($" {t.plain} ", StringComparison.Ordinal)) best = Math.Max(best, weight[i]);
+                        else if (Stem(t.plain) is var stem && stem != t.plain && fields[i].Contains($" {stem} ", StringComparison.Ordinal)) best = Math.Max(best, 0.95 * weight[i]);
                         else if (t.plain.Length >= 3 && fields[i].Contains(" " + t.plain, StringComparison.Ordinal)) best = Math.Max(best, 0.85 * weight[i]);
                     string? via = null;
                     foreach (var tag in t.tags)
@@ -168,7 +180,8 @@ internal sealed class Store(string path)
         }
         page = [.. page.Skip(offset)];
         var rows = ById(db, page.Select(p => p.id));
-        return (total, looser, [.. page.Select(p => new Hit(rows[p.id], Math.Round(p.score, 3), p.missing, p.loose))]);
+        var plain = string.IsNullOrWhiteSpace(text) ? [] : Words.Query(text).Select(w => Stem(Words.Plain(w))).Where(w => w.Length > 2).ToList();
+        return (total, looser, [.. page.Select(p => new Hit(rows[p.id], Math.Round(p.score, 3), p.missing, p.loose, InsideWith(rows[p.id].Inside, plain)))]);
     }
 
     public static Dictionary<long, Sound> ById(SqliteConnection db, IEnumerable<long> ids)

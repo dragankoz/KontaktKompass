@@ -30,6 +30,10 @@ internal static class Server
         close a model finds the recordings; compare it only within one answer. You have not heard the sounds yourself. 'preview' is a short .ogg recording of the sound, if it has one. When a search finds little, try fewer or more
         general words, or a tag from library_overview.
 
+        'inside' lists names of samples and groups in an instrument, with how many differ only in number: "classic hit (52)". It is
+        read from unprotected instruments only, mostly packs that Kontakt's own library list doesn't show. In a search result it
+        has just the names that match. Tell the user which of them to look for after loading the instrument.
+
         'file' is the full path. To use a snapshot, its 'instrument' must be loaded in Kontakt first, and then the snapshot is
         chosen in Kontakt's snapshot menu. This server only searches; it can't load anything itself.
         """;

@@ -7,6 +7,7 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 |---|---|
 | `Program.cs` | Commands and options |
 | `NiFile.cs` | Reads the sound info block (maker, tags) of NI files; the layout is described at the top |
+| `Inside.cs` | Reads the names of groups and samples inside unprotected instruments; layout and compression are described at the top |
 | `Words.cs` | Normalising names, the synonym lists behind guessed tags and searches, keys and tempo |
 | `Indexer.cs` | Scans the roots, reuses unchanged entries, writes a new database and swaps it in |
 | `Listen.cs`, `listen/listen.py` | `listen`: CLAP vectors of the previews, in `kontakt-previews.db` beside the index. Runs in SampleCompass's analyzer environment |
@@ -19,6 +20,7 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 - Never write inside a library folder. Never read registration codes out of `.nicnt` files (only Name and Company).
 - This repository is public: no database, no list of the owner's libraries, no sounds and no real NI files in it.
 - Registering the MCP server or changing other settings on the owner's PC needs their OK.
+- Encrypted instruments are left alone: never add a way around protection.
 
 ## Good to know
 

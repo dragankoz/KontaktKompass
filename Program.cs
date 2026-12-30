@@ -60,6 +60,7 @@ internal static class Program
         {
             Console.WriteLine($"{h.Sound.Name}  [{h.Sound.Type}]  {h.Sound.Library}" + (h.Missing.Count > 0 ? $"  (no match for: {string.Join(", ", h.Missing)})" : "") + (h.Loose.Count > 0 ? $"  (loose: {string.Join(", ", h.Loose)})" : ""));
             Console.WriteLine($"    {h.Sound.Path}");
+            if (h.Inside.Count > 0) Console.WriteLine($"    inside: {string.Join("; ", h.Inside)}");
         }
         Console.WriteLine($"{total} match all words, {loose} more loosely; {hits.Count} shown");
         return 0;

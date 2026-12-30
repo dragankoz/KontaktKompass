@@ -24,6 +24,7 @@ It covers instruments (`.nki`), snapshots (`.nksn`) and multis (`.nkm`). Your Ko
 | Name, folder, library | the files and folders |
 | `maker_tags`, maker | stored in the file by the people who made the sound, such as "Synth Pad", "Dark" or "Bowed Strings"; not every file has them |
 | `guessed_tags`, `key`, `bpm` | guessed from names, so they can be wrong |
+| `inside` | names of the samples and groups in an instrument, such as "classic hit (52)"; helps with packs that Kontakt's own library list doesn't show and that say little in their file names. Not readable in protected instruments |
 | `instrument` | the instrument a snapshot belongs to |
 | `preview` | the short `.ogg` recording that many libraries bring for each sound |
 

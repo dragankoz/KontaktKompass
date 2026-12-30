@@ -5,14 +5,14 @@ using Microsoft.Data.Sqlite;
 namespace KontaktKompass;
 
 /// <summary>One file, as found on disk; everything else in the index is worked out from these.</summary>
-internal sealed record SoundFile(string Path, string Root, string Library, long Size, string Modified, string? Preview, SoundInfo Info);
+internal sealed record SoundFile(string Path, string Root, string Library, long Size, string Modified, string? Preview, SoundInfo Info, string? Inside = null);
 
 internal sealed record LibraryInfo(string Path, string Root, string Name, string? Product, string? Company);
 
 /// <summary>The 'index' command: every .nki, .nksn and .nkm under the roots -> kontakt-kompass.db.</summary>
 internal static partial class Indexer
 {
-    const int SchemaVersion = 1;
+    const int SchemaVersion = 2;
     static readonly string[] Types = [".nki", ".nksn", ".nkm"];
 
     static readonly EnumerationOptions All = new() { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
@@ -22,9 +22,9 @@ internal static partial class Indexer
         create table libraries(id integer primary key, name text, path text unique, root text, product text, company text);
         create table sounds(id integer primary key, library_id integer references libraries(id), name text, type text, folder text,
             path text unique, instrument text, preview text, author text, vendor text, description text,
-            maker_tags text, maker_tags_raw text, guessed_tags text, key text, bpm integer, size integer, modified text);
+            maker_tags text, maker_tags_raw text, guessed_tags text, inside text, key text, bpm integer, size integer, modified text);
         create table tags(sound_id integer, tag text, source text, primary key(sound_id, tag)) without rowid;
-        create virtual table sounds_fts using fts5(name, folder, library, maker, guessed, library_guessed, people, tokenize = 'unicode61');
+        create virtual table sounds_fts using fts5(name, folder, library, maker, guessed, library_guessed, people, inside, tokenize = 'unicode61');
         """;
 
     const string Indexes = """
@@ -66,11 +66,11 @@ internal static partial class Indexer
             {
                 var f = files[i];
                 if (!o.Full && oldSounds.TryGetValue(f.Path, out var old) && old.Size == f.Size && old.Modified == f.Modified)
-                    done[i] = f with { Info = old.Info };
+                    done[i] = f with { Info = old.Info, Inside = old.Inside };
                 else
                 {
                     Interlocked.Increment(ref read);
-                    try { done[i] = f with { Info = NiFile.Read(f.Path) }; }
+                    try { done[i] = f with { Info = NiFile.Read(f.Path), Inside = f.Path.EndsWith(".nki", StringComparison.OrdinalIgnoreCase) ? Inside.Read(f.Path) : null }; }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                     {
                         done[i] = f with { Size = -1 };  // so that the next run tries again
@@ -87,7 +87,7 @@ internal static partial class Indexer
         int gone = oldSounds.Keys.Except(sounds.Select(s => s.Path), Paths).Count();
         Console.WriteLine($"""
             {sounds.Count} sounds in {libraries.Count} libraries ({read} files read, {gone} removed since last time, {failed} could not be read)
-            {sounds.Count(s => s.Info.Tags.Length > 0)} have tags from their maker, {sounds.Count(s => s.Preview is not null)} have a preview sound
+            {sounds.Count(s => s.Info.Tags.Length > 0)} have tags from their maker, {sounds.Count(s => s.Inside is not null)} show what is inside, {sounds.Count(s => s.Preview is not null)} have a preview sound
             Index: {o.DbPath} ({clock.Elapsed.TotalSeconds:0} s)
             """);
         if (File.Exists(Listen.DbFor(o.DbPath)) && read > 0) Console.WriteLine("Run 'listen' too, for the previews of new sounds");
@@ -149,11 +149,11 @@ internal static partial class Indexer
         using (var c = Serve.Store.Command(db, "select path, root, name, product, company from libraries", []))
         using (var r = c.ExecuteReader())
             while (r.Read()) libs.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), Text(r, 3), Text(r, 4)));
-        using (var c = Serve.Store.Command(db, "select s.path, l.root, l.path, s.size, s.modified, s.preview, s.author, s.vendor, s.description, s.maker_tags_raw from sounds s join libraries l on l.id = s.library_id", []))
+        using (var c = Serve.Store.Command(db, "select s.path, l.root, l.path, s.size, s.modified, s.preview, s.author, s.vendor, s.description, s.maker_tags_raw, s.inside from sounds s join libraries l on l.id = s.library_id", []))
         using (var r = c.ExecuteReader())
             while (r.Read())
                 sounds[r.GetString(0)] = new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.GetString(4), Text(r, 5),
-                    new(Text(r, 6) ?? "", Text(r, 7) ?? "", Text(r, 8) ?? "", JsonSerializer.Deserialize<string[]>(r.GetString(9))!));
+                    new(Text(r, 6) ?? "", Text(r, 7) ?? "", Text(r, 8) ?? "", JsonSerializer.Deserialize<string[]>(r.GetString(9))!), Text(r, 10));
         return (roots, libs, sounds);
     }
 
@@ -172,9 +172,9 @@ internal static partial class Indexer
             foreach (var (key, value) in new[] { ("schema", SchemaVersion.ToString()), ("built", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")), ("roots", JsonSerializer.Serialize(roots)) })
                 Execute("insert into info values($p0, $p1)", key, value);
 
-            using var insertSound = Prepared(db, "sounds", 18);
+            using var insertSound = Prepared(db, "sounds", 19);
             using var insertTag = Prepared(db, "tags", 3, "or ignore");
-            using var insertFts = Prepared(db, "sounds_fts(rowid, name, folder, library, maker, guessed, library_guessed, people)", 8);
+            using var insertFts = Prepared(db, "sounds_fts(rowid, name, folder, library, maker, guessed, library_guessed, people, inside)", 9);
             var byLibrary = sounds.ToLookup(s => s.Library, Paths);
             long id = 0, libraryId = 0;
             foreach (var lib in libraries)
@@ -195,13 +195,13 @@ internal static partial class Indexer
                     var fromLibrary = libraryTags.Except(fromMaker).Except(guessed).ToList();
                     Fill(insertSound, id, libraryId, name, Type(s), folder, s.Path, Type(s) == "nksn" ? Instrument(folder, instruments) : null, s.Preview,
                         None(s.Info.Author), None(s.Info.Vendor), None(s.Info.Description), None(string.Join(", ", maker)), JsonSerializer.Serialize(s.Info.Tags),
-                        None(string.Join(", ", guessed)), Words.KeyIn(name) ?? Words.KeyIn(folder), Words.BpmIn(name, true) ?? Words.BpmIn(folder, false), s.Size, s.Modified);
+                        None(string.Join(", ", guessed)), s.Inside, Words.KeyIn(name) ?? Words.KeyIn(folder), Words.BpmIn(name, true) ?? Words.BpmIn(folder, false), s.Size, s.Modified);
                     foreach (var t in maker) Fill(insertTag, id, t.ToLowerInvariant(), "maker");
                     foreach (var t in fromMaker) Fill(insertTag, id, t, "maker");
                     foreach (var t in guessed) Fill(insertTag, id, t, "guessed");
                     Fill(insertFts, id, Words.Plain(name), Words.Plain(folder), libraryText, Words.Plain(string.Join(" , ", maker.Concat(fromMaker))),
                         Words.Plain(string.Join(' ', guessed)), Words.Plain(string.Join(' ', fromLibrary)),
-                        Words.Plain($"{s.Info.Author} {s.Info.Vendor} {lib.Company} {s.Info.Description}"));
+                        Words.Plain($"{s.Info.Author} {s.Info.Vendor} {lib.Company} {s.Info.Description}"), string.Join(" , ", Inside.Phrases(s.Inside)));
                 }
             }
             Execute(Indexes);

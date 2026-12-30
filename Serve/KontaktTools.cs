@@ -25,7 +25,7 @@ internal sealed class KontaktTools(Store store, Ears ears)
     [McpServerTool(Name = "search_sounds", ReadOnly = true, Idempotent = true)]
     [Description("Find Kontakt instruments, snapshots and multis by words and/or filters. Best matches first.")]
     public JsonObject SearchSounds(
-        [Description("What to look for, e.g. 'dark felt piano', 'evolving metallic pad'. Looks in names, folders, libraries, tags and makers")] string? text = null,
+        [Description("What to look for, e.g. 'dark felt piano', 'evolving metallic pad'. Looks in names, folders, libraries, tags and makers, and in the names of the samples inside instruments")] string? text = null,
         [Description(D_Type)] string? type = null, [Description(D_Library)] string? library = null, [Description(D_Tags)] string[]? tags = null,
         [Description(D_Vendor)] string? vendor = null, [Description("Only snapshots of the instrument with this in its path or name")] string? instrument = null,
         [Description("Key in the name, e.g. 'Am', 'F# minor', '8A'. Few sounds have one")] string? key = null,
@@ -45,6 +45,7 @@ internal sealed class KontaktTools(Store store, Ears ears)
                 var o = Compact(h.Sound);
                 if (h.Missing.Count > 0) o["no_match_for"] = string.Join(", ", h.Missing);
                 if (h.Loose.Count > 0) o["loose_match_for"] = string.Join(", ", h.Loose);
+                if (h.Inside.Count > 0) o["inside"] = string.Join("; ", h.Inside);
                 return (JsonNode)o;
             })]),
         };
@@ -104,6 +105,7 @@ internal sealed class KontaktTools(Store store, Ears ears)
         foreach (var row in Rows(db, "select s.author, s.vendor, s.description, s.size, s.modified, l.path as library_folder, l.product, l.company from sounds s join libraries l on l.id = s.library_id where s.id = $p0", s.Id))
             foreach (var (k, v) in row!.AsObject().ToList())
                 if (v is not null) o[k] = v.DeepClone();
+        if (s.Inside is not null) o["inside"] = s.Inside;
         if (s.Type == "nki")
         {
             var n = Store.Scalar(db, "select count(*) from sounds where instrument = $p0", s.Path);
@@ -156,7 +158,7 @@ internal sealed class KontaktTools(Store store, Ears ears)
     static readonly HashSet<int> AllowedSql = [raw.SQLITE_SELECT, raw.SQLITE_READ, raw.SQLITE_FUNCTION, raw.SQLITE_RECURSIVE];
 
     [McpServerTool(Name = "run_sql", ReadOnly = true, Idempotent = true)]
-    [Description("One read-only SELECT on the index. Tables: sounds(id, library_id, name, type, folder, path, instrument, preview, author, vendor, description, maker_tags, guessed_tags, key, bpm, size, modified), libraries(id, name, path, root, product, company), tags(sound_id, tag, source = maker or guessed), sounds_fts, info.")]
+    [Description("One read-only SELECT on the index. Tables: sounds(id, library_id, name, type, folder, path, instrument, preview, author, vendor, description, maker_tags, guessed_tags, inside, key, bpm, size, modified), libraries(id, name, path, root, product, company), tags(sound_id, tag, source = maker or guessed), sounds_fts, info.")]
     public JsonObject RunSql([Description("SELECT or WITH ... SELECT")] string sql, [Description("1-500")] int max_rows = 100)
     {
         Limit(max_rows, 500);

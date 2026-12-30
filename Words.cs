@@ -128,6 +128,9 @@ internal static partial class Words
     /// <summary>The tags a word stands for: "evil" -> dark.</summary>
     public static List<string> TagsOf(string word) => Lookup(word).Select(t => t.tag).Distinct().ToList();
 
+    /// <summary>Tags that probably fit a request for this word, although they do not mean the same.</summary>
+    public static List<string> LooseTagsOf(string word) => word == "one-shot" ? ["hit"] : [];
+
     /// <summary>Tags by group (see Groups) found in already normalised text.</summary>
     public static List<string>[] Tags(string plain)
     {
