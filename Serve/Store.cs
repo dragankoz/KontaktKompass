@@ -79,7 +79,7 @@ internal sealed class Store(string path)
 
     // Columns of sounds_fts, and how much a word found there says about the sound.
     static readonly double[] Weight = [1.0, 0.8, 0.5, 0.95, 0.7, 0.35, 0.3];
-    const int Maker = 3, Guessed = 4, LibraryGuessed = 5;
+    const int Folder = 1, Maker = 3, Guessed = 4, LibraryGuessed = 5;
 
     /// <summary>
     /// Sounds matching the filters and any of the words, best first. What counts is where a word was found (the name says more than
@@ -102,7 +102,7 @@ internal sealed class Store(string path)
         }
         else
         {
-            var terms = words.Select(w => (word: w, plain: Words.Plain(w), tags: Words.TagsOf(w).Select(Words.Plain).ToList(), weight: Words.IsKind(w) ? 1.5 : 1.0)).ToList();
+            var terms = words.Select(w => (word: w, plain: Words.Plain(w), tags: Words.TagsOf(w).Select(Words.Plain).ToList(), kind: Words.IsKind(w), weight: Words.Importance(w))).ToList();
             var allWeight = terms.Sum(t => t.weight);
             static string Quote(string s) => $"\"{s.Replace("\"", "")}\"";
             var match = string.Join(" OR ", terms.SelectMany(t => t.tags.Select(Quote).Append(Quote(t.plain) + (t.plain.Length >= 3 ? "*" : ""))).Distinct());
@@ -117,10 +117,13 @@ internal sealed class Store(string path)
                 double score = 0, covered = 0;
                 var weight = (double[])Weight.Clone();
                 weight[Maker] *= Math.Min(1, Math.Sqrt(8.0 / Math.Max(1, r.GetInt64(Weight.Length + 3))));
+                bool otherKind = Words.NamesFamily(fields[Maker]);
                 var (missing, loose) = (new List<string>(), new List<string>());
                 foreach (var t in terms)
                 {
                     double best = 0;
+                    // A folder "Leads & Basses" says little when the maker calls the sound a lead.
+                    weight[Folder] = otherKind && t.kind && !t.tags.Append(t.plain).Any(k => fields[Maker].Contains($" {k} ", StringComparison.Ordinal)) ? 0.6 * Weight[Folder] : Weight[Folder];
                     for (int i = 0; i < fields.Length; i++)
                         if (fields[i].Contains($" {t.plain} ", StringComparison.Ordinal)) best = Math.Max(best, weight[i]);
                         else if (t.plain.Length >= 3 && fields[i].Contains(" " + t.plain, StringComparison.Ordinal)) best = Math.Max(best, 0.85 * weight[i]);

@@ -89,6 +89,12 @@ internal static partial class Words
     /// <summary>Whether a word names a kind of sound (piano, pad) and not its character (dark, legato).</summary>
     public static bool IsKind(string word) => Lookup(word).Any(t => t.group <= 1);
 
+    /// <summary>How much a word of a request matters: a word that is in no list ("nylon") is the most specific, then the kind of sound.</summary>
+    public static double Importance(string word) => !Lookup(word).Any() ? 1.75 : IsKind(word) ? 1.5 : 1;
+
+    /// <summary>Whether already normalised text names an instrument family.</summary>
+    public static bool NamesFamily(string plain) => plain.Split(' ').Any(w => Lookup(w).Any(t => t.group == 0));
+
     /// <summary>The words of a request, without filler such as "a" and "with". Joined pairs that are one term stay together.</summary>
     public static List<string> Query(string text)
     {

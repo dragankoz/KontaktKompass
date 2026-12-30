@@ -83,9 +83,13 @@ try:
     put(b / "Single" / "Only.nki", ni_file(tags=["Flute"]))
     put(b / "Single" / "User" / "Loose One.nksn", ni_file())
 
+    put(b / "Extra" / "Riff Box.nki", ni_file())
+    put(b / "Extra" / "RIFF BOX Snapshots" / "01 Dry" / "Nylon One.nksn", ni_file())
+    put(b / "Extra" / "Guitars" / "Arpeggio.nki", ni_file(tags=["Guitar"]))
+
     out = run("index", "--root", a, "--root", b, "--db", db)
-    assert "17 sounds in 5 libraries (17 files read" in out, out
-    assert "17 sounds" in (out := run("index", "--db", db)) and "(0 files read" in out, out
+    assert "20 sounds in 5 libraries (20 files read" in out, out
+    assert "20 sounds" in (out := run("index", "--db", db)) and "(0 files read" in out, out
 
     s = Server(db)
     assert s.info["serverInfo"]["name"] == "kontakt-library"
@@ -104,6 +108,7 @@ try:
     assert r["name"] == "Section Legato" and "no_match_for" not in r, r
     assert "hybrid" not in s("library_overview")["maker_tags"]
     assert s("get_sound", sound="Loose One")["instrument"].endswith("Only.nki")
+    assert s("get_sound", sound="Nylon One")["instrument"].endswith("Riff Box.nki")
     r = s("search_sounds", text="oboe")
     assert r["total_matches"] == 0 and r["total_loose_matches"] == 1, r
     assert s("search_sounds", text="dark tuba piano")["results"][0]["no_match_for"] == "tuba"
@@ -128,8 +133,8 @@ try:
     assert r["snapshots"] == 1 and r["product"] == "Test Keys & Co" and r["company"] == "Test Company", r
     s("get_sound", fails=True, sound="nothing")
     assert s("list_libraries")["total"] == 5 and s("list_libraries", query="company")["libraries"][0]["snapshots"] == 1
-    assert s("library_overview")["totals"]["sounds"] == 17
-    assert s("run_sql", sql="select count(*) from sounds")["rows"] == [[17]]
+    assert s("library_overview")["totals"]["sounds"] == 20
+    assert s("run_sql", sql="select count(*) from sounds")["rows"] == [[20]]
     for bad in ("delete from sounds", "drop table sounds", "attach 'x.db' as x", "pragma writable_schema = 1"):
         s("run_sql", fails=True, sql=bad)
     assert b"SECRET" not in db.read_bytes()
@@ -140,10 +145,10 @@ try:
     shutil.rmtree(a / "Old Drums" / "Loops")
     b.rename(tmp / "away")
     out = run("index", "--db", db, code=2)
-    assert "keeping 13 earlier entries" in out and "17 sounds in 5 libraries (2 files read, 1 removed" in out, out
+    assert "keeping 16 earlier entries" in out and "20 sounds in 5 libraries (2 files read, 1 removed" in out, out
     assert s.names(text="flute")[0] == "New Flute" and s.names(text="harpsichord")[0] == "Quiet Piano" and len(s.names(text="warm pad", library="pads")) == 8
     (tmp / "away").rename(b)
-    assert "17 sounds in 5 libraries (0 files read, 0 removed" in run("index", "--db", db)
+    assert "20 sounds in 5 libraries (0 files read, 0 removed" in run("index", "--db", db)
     assert "New Flute" in run("search", "flute", "--db", db)
     run("index", "--root", tmp / "nowhere", "--db", tmp / "other.db", code=1)
     s.p.stdin.close()

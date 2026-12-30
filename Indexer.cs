@@ -10,7 +10,7 @@ internal sealed record SoundFile(string Path, string Root, string Library, long 
 internal sealed record LibraryInfo(string Path, string Root, string Name, string? Product, string? Company);
 
 /// <summary>The 'index' command: every .nki, .nksn and .nkm under the roots -> kontakt-kompass.db.</summary>
-internal static class Indexer
+internal static partial class Indexer
 {
     const int SchemaVersion = 1;
     static readonly string[] Types = [".nki", ".nksn", ".nkm"];
@@ -214,16 +214,19 @@ internal static class Indexer
     static string Type(SoundFile s) => Path.GetExtension(s.Path)[1..].ToLowerInvariant();
     static string? None(string s) => s == "" ? null : s;
 
-    /// <summary>The instrument a snapshot belongs to: Snapshots\NAME\... goes with NAME.nki, when only one instrument has
-    /// that name. Otherwise the library's only instrument, if it has just one.</summary>
+    /// <summary>The instrument a snapshot belongs to: Snapshots\NAME\... or "NAME Snapshots" goes with NAME.nki, when
+    /// only one instrument has that name. Otherwise the library's only instrument, if it has just one.</summary>
     static string? Instrument(string folder, ILookup<string, SoundFile> instruments)
     {
         var parts = folder.Split(['\\', '/']);
-        int from = Array.FindIndex(parts, p => p.StartsWith("snapshot", StringComparison.OrdinalIgnoreCase));
+        int from = Array.FindIndex(parts, p => p.Contains("snapshot", StringComparison.OrdinalIgnoreCase));
+        if (from >= 0 && instruments[SnapshotWord().Replace(Words.Plain(parts[from]), " ").Trim()].ToList() is [var own]) return own.Path;
         for (int i = from + 1; from >= 0 && i < parts.Length; i++)
             if (instruments[Words.Plain(parts[i])].ToList() is [var only]) return only.Path;
         return instruments.SelectMany(i => i).Take(2).ToList() is [var single] ? single.Path : null;
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s*\bsnapshots?\b\s*")] private static partial System.Text.RegularExpressions.Regex SnapshotWord();
 
     static SqliteCommand Prepared(SqliteConnection db, string target, int columns, string how = "")
     {
