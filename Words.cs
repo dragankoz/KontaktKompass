@@ -48,7 +48,7 @@ internal static partial class Words
             "metallic: metal steel iron", "distorted: distortion dirty overdrive overdriven crushed gritty grit fuzz saturated",
             "clean: pure pristine", "lofi: dusty vinyl tape cassette lo-fi worn", "vintage: retro antique", "analog: analogue",
             "hybrid: ", "organic: natural", "felt: ", "wide: stereo", "evolving: morph morphs morphing",
-            "female: woman girl soprano alto", "male: baritone tenor",
+            "solo: soloist", "female: woman girl soprano alto", "male: baritone tenor",
         ],
         [   // articulation
             "sustain: sustains sustained sus", "legato: legatos", "staccato: stacc stac", "spiccato: spicc spic", "pizzicato: pizz pizzicati",
