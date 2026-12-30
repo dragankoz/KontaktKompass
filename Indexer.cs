@@ -90,6 +90,7 @@ internal static partial class Indexer
             {sounds.Count(s => s.Info.Tags.Length > 0)} have tags from their maker, {sounds.Count(s => s.Preview is not null)} have a preview sound
             Index: {o.DbPath} ({clock.Elapsed.TotalSeconds:0} s)
             """);
+        if (File.Exists(Listen.DbFor(o.DbPath)) && read > 0) Console.WriteLine("Run 'listen' too, for the previews of new sounds");
         return failed > 0 || offline > 0 ? 2 : 0;
     }
 

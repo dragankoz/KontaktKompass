@@ -8,9 +8,12 @@ Things you can ask:
 
 - "Find a dark felt piano in my Kontakt libraries."
 - "Show me evolving metallic pads that have a preview."
+- "Find something that sounds like a breathy flute over a dark drone." ¹
 - "Which snapshots are similar to this one, but from other libraries?"
 - "What do I have from Heavyocity?"
 - "Which libraries have the most choir sounds?"
+
+¹ Needs [listening](#listening-to-the-previews).
 
 It covers instruments (`.nki`), snapshots (`.nksn`) and multis (`.nkm`). Your Kontakt files are only read, never changed.
 
@@ -24,7 +27,7 @@ It covers instruments (`.nki`), snapshots (`.nksn`) and multis (`.nkm`). Your Ko
 | `instrument` | the instrument a snapshot belongs to |
 | `preview` | the short `.ogg` recording that many libraries bring for each sound |
 
-It does not listen to the sounds, and it can't load them into Kontakt.
+It can't load sounds into Kontakt.
 
 ## Quick start (Windows)
 
@@ -48,6 +51,20 @@ For the Claude desktop app, add this to `%APPDATA%\Claude\claude_desktop_config.
 
 **New, changed or removed libraries:** run `KontaktKompass.exe index` again, without anything else. It remembers the folders
 and reads only what changed. Libraries on a drive that is offline keep their entries.
+
+## Listening to the previews
+
+Many libraries bring a short recording of each sound. SampleCompass's CLAP model can listen to them, so that Claude finds sounds
+by how they sound and not only by their names. It needs a SampleCompass that is set up on the same PC, with its CLAP text model:
+
+```powershell
+bin\publish\KontaktKompass.exe listen --analyzer C:\path\to\SampleCompass\analyzer --clap-model C:\path\to\SampleCompass\app\models\clap-text
+```
+
+It can be stopped and continued. For new libraries, run `index` and then `listen`, without the paths. Sounds without a preview are
+still found by name and tags.
+
+## Without Claude
 
 To search without Claude: `KontaktKompass.exe search dark felt piano --type nksn`
 

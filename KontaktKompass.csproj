@@ -14,7 +14,13 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
+    <PackageReference Include="System.Numerics.Tensors" Version="11.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="listen\listen.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

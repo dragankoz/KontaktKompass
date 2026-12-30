@@ -2,7 +2,7 @@
 
     python tests/smoke_test.py PROGRAM        (the built KontaktKompass, or KontaktKompass.exe)
 """
-import json, os, shutil, struct, subprocess, sys, tempfile
+import json, os, shutil, sqlite3, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 PROGRAM = os.path.abspath(sys.argv[1])
@@ -94,7 +94,7 @@ try:
     s = Server(db)
     assert s.info["serverInfo"]["name"] == "kontakt-library"
     tools = {t["name"] for t in s.ask("tools/list")["tools"]}
-    assert tools == {"search_sounds", "similar_sounds", "get_sound", "list_libraries", "library_overview", "run_sql"}, tools
+    assert tools == {"search_sounds", "similar_sounds", "describe_sound", "get_sound", "list_libraries", "library_overview", "run_sql"}, tools
 
     r = s("search_sounds", text="a dark upright piano")
     assert r["results"][0]["file"] == piano and "no_match_for" not in r["results"][0], r
@@ -127,7 +127,10 @@ try:
     s("search_sounds", fails=True, key="H")
     s("search_sounds", fails=True, limit=1000)
 
-    r = s("similar_sounds", sound=snap)["results"]
+    s("describe_sound", fails=True, description="a pad")                              # nothing was listened to yet
+    r = s("similar_sounds", sound=snap)
+    assert r["compared"] == "tags", r
+    r = r["results"]
     assert r[0]["name"].startswith("Warm Pad") and r[-1]["name"] == "Warm Glow" and len(r) == 5, r
     r = s("get_sound", sound=piano)
     assert r["snapshots"] == 1 and r["product"] == "Test Keys & Co" and r["company"] == "Test Company", r
@@ -138,6 +141,23 @@ try:
     for bad in ("delete from sounds", "drop table sounds", "attach 'x.db' as x", "pragma writable_schema = 1"):
         s("run_sql", fails=True, sql=bad)
     assert b"SECRET" not in db.read_bytes()
+
+    # Vectors as listen/listen.py writes them.
+    vectors = tmp / "kontakt-previews.db"
+    heard = {"Falling Leaves": [1, 0, 0], "Warm Pad 1": [0.9, 0.1, 0], "Warm Pad 2": [0, 1, 0], "Warm Pad 3": [0.5, 0.5, 0]}
+    for name in list(heard)[1:]:
+        put(b / "Pads" / ".previews" / f"{name}.nksn.ogg")
+    run("index", "--db", db)
+    with sqlite3.connect(vectors) as v:
+        v.executescript("create table vectors(preview text primary key, size, modified, vector blob, error text); create table info(key text primary key, value text)")
+        v.executemany("insert into vectors values(?, 0, 0, ?, null)", [(preview if n == "Falling Leaves" else str(b / "Pads" / ".previews" / f"{n}.nksn.ogg"), struct.pack("<3e", *x)) for n, x in heard.items()])
+    v.close()
+    r = s("similar_sounds", sound=snap)
+    assert r["compared"] == "audio" and [x["name"] for x in r["results"]] == ["Warm Pad 1", "Warm Pad 3", "Warm Pad 2"], r
+    assert s("similar_sounds", sound=snap, compare="tags")["compared"] == "tags" and s("similar_sounds", sound=piano)["compared"] == "tags"
+    s("similar_sounds", fails=True, sound=piano, compare="audio")
+    assert "--clap-model" in s("describe_sound", fails=True, description="a pad")
+    vectors.unlink()
 
     # While the server runs: one file changed, one added, one gone, and one drive offline.
     put(Path(piano), ni_file(tags=["Harpsichord"]))

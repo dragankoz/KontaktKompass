@@ -11,7 +11,7 @@ namespace KontaktKompass.Serve;
 #pragma warning disable IDE1006
 
 [McpServerToolType]
-internal sealed class KontaktTools(Store store)
+internal sealed class KontaktTools(Store store, Ears ears)
 {
     const string D_Type = "instrument (nki), snapshot (nksn) or multi (nkm)";
     const string D_Library = "Part of a library name";
@@ -51,18 +51,42 @@ internal sealed class KontaktTools(Store store)
     }
 
     [McpServerTool(Name = "similar_sounds", ReadOnly = true, Idempotent = true)]
-    [Description("Sounds whose tags resemble those of a given sound. Compares tags, not audio.")]
+    [Description("Sounds like a given sound: by its preview recording if it has one, otherwise by tags.")]
     public JsonObject SimilarSounds(
         [Description(D_Sound)] string sound, [Description(D_Type)] string? type = null, [Description(D_Library)] string? library = null,
         [Description(D_Tags)] string[]? tags = null, [Description(D_Preview)] bool? has_preview = null,
-        [Description("Leave out the sound's own library")] bool other_libraries = false, [Description("1-100")] int limit = 15)
+        [Description("Leave out the sound's own library")] bool other_libraries = false,
+        [Description("auto, audio or tags")] string compare = "auto", [Description("1-100")] int limit = 15)
     {
-        var (source, similar) = store.Similar(sound, new Filters(type, library, tags, HasPreview: has_preview), other_libraries, Limit(limit));
+        if (compare is not ("auto" or "audio" or "tags")) throw new McpException("compare must be auto, audio or tags");
+        var filters = new Filters(type, library, tags, HasPreview: has_preview);
+        Sound source;
+        List<(Sound sound, double score)>? similar = null;
+        using (var db = store.Open())
+        {
+            source = Store.Find(db, sound);
+            if (compare != "tags") similar = ears.Similar(db, source, filters, other_libraries, Limit(limit));
+        }
+        if (similar is null && compare == "audio") throw new McpException("this sound has no preview that was listened to; compare by tags instead");
+        bool audio = similar is not null;
+        similar ??= store.Similar(source.Path, filters, other_libraries, Limit(limit)).Item2;
         return new JsonObject
         {
-            ["source"] = Compact(source),
+            ["source"] = Compact(source), ["compared"] = audio ? "audio" : "tags",
             ["results"] = new JsonArray([.. similar.Select(s => { var o = Compact(s.sound); o["score"] = s.score; return (JsonNode)o; })]),
         };
+    }
+
+    [McpServerTool(Name = "describe_sound", ReadOnly = true, Idempotent = true)]
+    [Description("Find sounds by what they sound like, by comparing a description with their preview recordings.")]
+    public JsonObject DescribeSound(
+        [Description("What it should sound like, in English, e.g. 'a warm analog bass', 'distant metallic drone'")] string description,
+        [Description(D_Type)] string? type = null, [Description(D_Library)] string? library = null, [Description(D_Tags)] string[]? tags = null, [Description(D_Vendor)] string? vendor = null,
+        [Description("At most this many results from one library; 0 = no limit. Default 3, or no limit when library is given")] int? max_per_library = null,
+        [Description("1-100")] int limit = 15)
+    {
+        var found = ears.Describe(description, new Filters(type, library, tags, vendor), max_per_library ?? (library is null ? 3 : 0), Limit(limit));
+        return new JsonObject { ["results"] = new JsonArray([.. found.Select(s => { var o = Compact(s.sound); o["score"] = s.score; return (JsonNode)o; })]) };
     }
 
     [McpServerTool(Name = "get_sound", ReadOnly = true, Idempotent = true)]

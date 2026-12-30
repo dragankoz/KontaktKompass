@@ -9,6 +9,8 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 | `NiFile.cs` | Reads the sound info block (maker, tags) of NI files; the layout is described at the top |
 | `Words.cs` | Normalising names, the synonym lists behind guessed tags and searches, keys and tempo |
 | `Indexer.cs` | Scans the roots, reuses unchanged entries, writes a new database and swaps it in |
+| `Listen.cs`, `listen/listen.py` | `listen`: CLAP vectors of the previews, in `kontakt-previews.db` beside the index. Runs in SampleCompass's analyzer environment |
+| `Serve/Ears.cs`, `Serve/ClapText.cs` | Search by those vectors; `ClapText.cs` is SampleCompass's text encoder, and its model files are used from there |
 | `Serve/Store.cs` | Filters, search and ranking, similarity by tags. Opens the database per call, so `index` can replace it |
 | `Serve/KontaktTools.cs`, `Serve/Server.cs` | The MCP tools, and the instructions Claude gets |
 
@@ -29,3 +31,4 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 - If Claude is running, it holds `bin\publish\KontaktKompass.exe` open and `dotnet publish` fails: quit Claude first.
 
 Test after a change: `python tests/smoke_test.py bin\publish\KontaktKompass.exe` (made-up libraries, about a second).
+`tests/listen_test.py` does the same for `listen`, with a stand-in for the model; it needs numpy, soundfile and soxr.

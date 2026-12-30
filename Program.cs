@@ -13,6 +13,10 @@ internal static class Program
           KontaktKompass index  --root PATH [--root PATH]... [--db PATH] [--full]
               Build or refresh the index. Each folder directly under a root is a library. Only new and changed files are
               read again, unless --full. Libraries on a drive that is offline keep their old entries.
+          KontaktKompass listen --analyzer PATH [--clap-model PATH] [--python PATH] [--limit N] [--db PATH]
+              Listen to the preview recordings, to search by sound. Uses the model and the Python environment of
+              SampleCompass (its folders analyzer and app\models\clap-text). The paths are needed only the first time; after
+              that it does just the new previews. Can be stopped and continued.
           KontaktKompass search WORDS... [--type nki|nksn|nkm] [--library NAME] [--limit N] [--db PATH]
               Search from the command line.
           KontaktKompass serve  [--db PATH]
@@ -37,6 +41,7 @@ internal static class Program
             {
                 "index" => Indexer.Run(o),
                 "search" => SearchCommand(o),
+                "listen" => Listen.Run(o),
                 "serve" => Serve.Server.Run(o),
                 _ => throw new ArgumentException($"unknown command '{args[0]}'\n\n{Usage}"),
             };
@@ -65,9 +70,9 @@ internal sealed class Options
 {
     public List<string> Roots = [], Words = [];
     public string DbPath = Path.Combine(AppContext.BaseDirectory, "kontakt-kompass.db");
-    public string? Type, Library;
+    public string? Type, Library, Analyzer, ClapModel, Python;
     public int Limit = 20;
-    public bool Full;
+    public bool Full, LimitGiven;
 
     public static Options Parse(string[] a)
     {
@@ -81,7 +86,10 @@ internal sealed class Options
                 case "--db": o.DbPath = Path.GetFullPath(Next()); break;
                 case "--type": o.Type = Next(); break;
                 case "--library": o.Library = Next(); break;
-                case "--limit": o.Limit = int.Parse(Next()); break;
+                case "--limit": o.Limit = int.Parse(Next()); o.LimitGiven = true; break;
+                case "--analyzer": o.Analyzer = Path.GetFullPath(Next()); break;
+                case "--clap-model": o.ClapModel = Path.GetFullPath(Next()); break;
+                case "--python": o.Python = Path.GetFullPath(Next()); break;
                 case "--full": o.Full = true; break;
                 default:
                     if (a[i].StartsWith("--")) throw new ArgumentException($"unknown option '{a[i]}'");
