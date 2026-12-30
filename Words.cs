@@ -59,7 +59,7 @@ internal static partial class Words
 
     /// <summary>word -> (group index, tag). A word can mean more than one tag.</summary>
     static readonly Dictionary<string, List<(int group, string tag)>> Meaning = Load();
-    static readonly HashSet<string> Stop = ["a", "an", "the", "with", "and", "for", "in", "of", "or", "some", "me", "sound", "sounds", "kontakt", "find", "to"];
+    static readonly HashSet<string> Stop = ["a", "an", "the", "with", "and", "for", "in", "of", "or", "some", "me", "sound", "sounds", "kontakt", "find", "to", "bpm"];
 
     static Dictionary<string, List<(int, string)>> Load()
     {
@@ -80,7 +80,7 @@ internal static partial class Words
     /// <summary>"FeltPiano_01 (Soft)" -> "felt piano 01 soft": lower-case words separated by one space.</summary>
     public static string Plain(string s)
     {
-        s = Camel().Replace(s, " ");
+        s = Tempo().Replace(Camel().Replace(s, " "), " bpm");
         var b = new StringBuilder(s.Length);
         foreach (var c in s) b.Append(char.IsLetterOrDigit(c) || c == '#' ? char.ToLowerInvariant(c) : c == '\'' ? '\0' : ' ');
         return Spaces().Replace(b.ToString().Replace("\0", ""), " ").Trim();
@@ -159,6 +159,7 @@ internal static partial class Words
     }
 
     [GeneratedRegex(@"(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}{2})")] private static partial Regex Camel();
+    [GeneratedRegex(@"(?<=\d)bpm(?!\p{L})", RegexOptions.IgnoreCase)] private static partial Regex Tempo();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
     [GeneratedRegex(@"(?<!\d)(\d{2,3})[ _-]?bpm", RegexOptions.IgnoreCase)] private static partial Regex BpmPattern();
     [GeneratedRegex(@"[\[(](\d{2,3})[\])]")] private static partial Regex BracketPattern();

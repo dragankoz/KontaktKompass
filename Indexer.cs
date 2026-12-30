@@ -12,7 +12,7 @@ internal sealed record LibraryInfo(string Path, string Root, string Name, string
 /// <summary>The 'index' command: every .nki, .nksn and .nkm under the roots -> kontakt-kompass.db.</summary>
 internal static partial class Indexer
 {
-    const int SchemaVersion = 2;
+    const int SchemaVersion = 3;
     static readonly string[] Types = [".nki", ".nksn", ".nkm"];
 
     static readonly EnumerationOptions All = new() { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
@@ -22,7 +22,7 @@ internal static partial class Indexer
         create table libraries(id integer primary key, name text, path text unique, root text, product text, company text);
         create table sounds(id integer primary key, library_id integer references libraries(id), name text, type text, folder text,
             path text unique, instrument text, preview text, author text, vendor text, description text,
-            maker_tags text, maker_tags_raw text, guessed_tags text, inside text, key text, bpm integer, size integer, modified text);
+            maker_tags text, maker_tags_raw text, guessed_tags text, inside text, inside_shared integer, key text, bpm integer, size integer, modified text);
         create table tags(sound_id integer, tag text, source text, primary key(sound_id, tag)) without rowid;
         create virtual table sounds_fts using fts5(name, folder, library, maker, guessed, library_guessed, people, inside, tokenize = 'unicode61');
         """;
@@ -172,7 +172,7 @@ internal static partial class Indexer
             foreach (var (key, value) in new[] { ("schema", SchemaVersion.ToString()), ("built", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")), ("roots", JsonSerializer.Serialize(roots)) })
                 Execute("insert into info values($p0, $p1)", key, value);
 
-            using var insertSound = Prepared(db, "sounds", 19);
+            using var insertSound = Prepared(db, "sounds", 20);
             using var insertTag = Prepared(db, "tags", 3, "or ignore");
             using var insertFts = Prepared(db, "sounds_fts(rowid, name, folder, library, maker, guessed, library_guessed, people, inside)", 9);
             var byLibrary = sounds.ToLookup(s => s.Library, Paths);
@@ -183,8 +183,11 @@ internal static partial class Indexer
                 var instruments = byLibrary[lib.Path].Where(s => Type(s) == "nki").ToLookup(s => Words.Plain(Path.GetFileNameWithoutExtension(s.Path)));
                 var libraryText = Words.Plain($"{lib.Name} {lib.Product}");
                 var libraryTags = Words.Tags(libraryText).SelectMany(t => t).Distinct().ToList();
+                // Some libraries list their whole pool of samples in every instrument: that says nothing about the single one.
+                var pools = byLibrary[lib.Path].Where(s => s.Inside is not null).GroupBy(s => s.Inside!).Where(g => g.Count() >= 10).Select(g => g.Key).ToHashSet();
                 foreach (var s in byLibrary[lib.Path])
                 {
+                    bool shared = s.Inside is not null && pools.Contains(s.Inside);
                     id++;
                     var name = Path.GetFileNameWithoutExtension(s.Path);
                     var folder = Path.GetRelativePath(lib.Path, Path.GetDirectoryName(s.Path)!);
@@ -195,13 +198,13 @@ internal static partial class Indexer
                     var fromLibrary = libraryTags.Except(fromMaker).Except(guessed).ToList();
                     Fill(insertSound, id, libraryId, name, Type(s), folder, s.Path, Type(s) == "nksn" ? Instrument(folder, instruments) : null, s.Preview,
                         None(s.Info.Author), None(s.Info.Vendor), None(s.Info.Description), None(string.Join(", ", maker)), JsonSerializer.Serialize(s.Info.Tags),
-                        None(string.Join(", ", guessed)), s.Inside, Words.KeyIn(name) ?? Words.KeyIn(folder), Words.BpmIn(name, true) ?? Words.BpmIn(folder, false), s.Size, s.Modified);
+                        None(string.Join(", ", guessed)), s.Inside, shared ? 1 : 0, Words.KeyIn(name) ?? Words.KeyIn(folder), Words.BpmIn(name, true) ?? Words.BpmIn(folder, false), s.Size, s.Modified);
                     foreach (var t in maker) Fill(insertTag, id, t.ToLowerInvariant(), "maker");
                     foreach (var t in fromMaker) Fill(insertTag, id, t, "maker");
                     foreach (var t in guessed) Fill(insertTag, id, t, "guessed");
                     Fill(insertFts, id, Words.Plain(name), Words.Plain(folder), libraryText, Words.Plain(string.Join(" , ", maker.Concat(fromMaker))),
                         Words.Plain(string.Join(' ', guessed)), Words.Plain(string.Join(' ', fromLibrary)),
-                        Words.Plain($"{s.Info.Author} {s.Info.Vendor} {lib.Company} {s.Info.Description}"), string.Join(" , ", Inside.Phrases(s.Inside)));
+                        Words.Plain($"{s.Info.Author} {s.Info.Vendor} {lib.Company} {s.Info.Description}"), shared ? "" : string.Join(" , ", Inside.Phrases(s.Inside)));
                 }
             }
             Execute(Indexes);

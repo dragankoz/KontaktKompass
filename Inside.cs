@@ -16,7 +16,7 @@ namespace KontaktKompass;
 /// Chunk: u16 id, u32 length, data. Object: u8 1, u16 version, 3 x (u32 length, data): private, public, children.
 ///   0x28 program (children are chunks); in it 0x33: u32 count, group objects whose public data starts with the name.
 ///   0x4B files: u16 version; 2: list of special files, list of samples; 3: one list. 0x3D, older files: as version 2, without the u16.
-///   File: (version 3: 8 bytes,) u32 count, parts (u8 type, and text for types 2 folder, 4 file, 8 container) (, version 3: 20 bytes).
+///   File: (version 3: 8 bytes,) u32 count, parts (u8 type, and text for types 1 drive, 2 folder, 4 file, 8 container) (, version 3: 20 bytes).
 /// </code>
 /// </summary>
 internal static partial class Inside
@@ -28,25 +28,26 @@ internal static partial class Inside
     public static string? Read(string path)
     {
         if (new FileInfo(path).Length is < 200 or > LargestFile) return null;
-        try { return Summary(Names(File.ReadAllBytes(path))); }
-        catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException) { return null; }
+        var names = new List<string>();
+        try { Names(File.ReadAllBytes(path), names); }
+        catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException) { }  // keep what was found before
+        return Summary(names);
     }
 
-    static List<string> Names(byte[] b)
+    static void Names(byte[] b, List<string> names)
     {
-        var names = new List<string>();
         if (b.AsSpan(12, 4).SequenceEqual("hsin"u8))
         {
             int at = Find(b, [.. "DSIN"u8, 0x73, 0, 0, 0], 0);
             int f = at < 0 ? -1 : Find(b, [.. "DSIN"u8, 1, 0, 0, 0], at + 8);
-            if (f < 0) return names;
+            if (f < 0) return;
             f += 20;
             int unpacked = Size(b, f + 1), packed = Size(b, f + 5);
             var data = b.AsSpan(f + 9, packed);
             if (b[f] == 1)
             {
                 // An encrypted file has no valid start here.
-                if (data[0] >= 0x40 || BinaryPrimitives.ReadUInt16LittleEndian(data[1..]) != (ushort)unpacked) return names;
+                if (data[0] >= 0x40 || BinaryPrimitives.ReadUInt16LittleEndian(data[1..]) != (ushort)unpacked) return;
                 data = FastLz(data, unpacked);
             }
             var inner = data.ToArray();
@@ -68,7 +69,6 @@ internal static partial class Inside
                 foreach (Match m in XmlSample().Matches(xml)) names.Add(XmlFolders().Replace(System.Net.WebUtility.HtmlDecode(m.Groups[1].Value), ""));
             }
         }
-        return names;
     }
 
     static int Find(byte[] b, ReadOnlySpan<byte> what, int from)
@@ -166,7 +166,7 @@ internal static partial class Inside
                 for (; parts > 0; parts--)
                 {
                     int type = s[at++];
-                    if (type is not (2 or 4 or 8)) continue;
+                    if (type is not (1 or 2 or 4 or 8)) continue;
                     var text = Text(s, at, out at);
                     if (type == 4 && SampleFile().IsMatch(text)) names.Add(text);
                 }
@@ -182,10 +182,21 @@ internal static partial class Inside
         foreach (var name in names)
         {
             var plain = Words.Plain(SampleFile().Replace(name, ""));
-            var phrase = string.Join(' ', plain.Split(' ').Select(w => Counting().Replace(w, "")).Where(w => w.Length > 1 && !Filler().IsMatch(w)));
-            if (phrase == "") continue;
+            var words = plain.Split(' ');
+            // A tempo is worth keeping: "big hits 100 bpm".
+            var phrase = string.Join(' ', words.Select((w, i) => i + 1 < words.Length && words[i + 1] == "bpm" ? w + " bpm" : w == "bpm" && i > 0 ? "" : Counting().Replace(w, ""))
+                .Where(w => w.Length > 1 && !Filler().IsMatch(w)));
+            if (phrase == "" || phrase.Contains("click to scan")) continue;
             if (!count.TryGetValue(phrase, out var l)) count[phrase] = l = [];
             l.Add(plain);
+        }
+        // "kfdt classic hit" says no more than "classic hit": a maker's mark in front has no vowels.
+        foreach (var phrase in count.Keys.ToList())
+        {
+            var rest = MakersMark().Replace(phrase, "");
+            if (rest == phrase || !count.TryGetValue(rest, out var l)) continue;
+            if (count[phrase].Count > l.Count) count[rest] = count[phrase];
+            count.Remove(phrase);
         }
         var text = new StringBuilder();
         foreach (var (phrase, l) in count.Take(MostPhrases))
@@ -203,10 +214,11 @@ internal static partial class Inside
         summary is null ? [] : summary.Split("; ").Select(p => p.EndsWith(')') ? p[..p.LastIndexOf(" (", StringComparison.Ordinal)] : p);
 
     [GeneratedRegex(@"\.(wav|ncw|aiff?)$", RegexOptions.IgnoreCase)] private static partial Regex SampleFile();
-    [GeneratedRegex(@"^([a-g]#?-?\d+|\d+[a-z]{0,2}|(v|rr|ms|vel|mic|st|ch|c|k|n|r|l)\d+)$|\d+$")] private static partial Regex Counting();
-    [GeneratedRegex(@"^(group|groups|grp|new|default|copy|vel|velocity|rr|mic|ms|bpm|wav|untitled|zone|sample|samples|[a-g]#)$")] private static partial Regex Filler();
+    [GeneratedRegex(@"^([a-g]#?-?\d+|\d+([a-z]{0,2}|sec|bars?)|(v|rr|ms|vel|mic|st|ch|c|k|n|r|l)\d+)$|\d+$")] private static partial Regex Counting();
+    [GeneratedRegex(@"^([b-df-hj-np-tv-xz]{2,6} )+(?=\w+ )")] private static partial Regex MakersMark();
+    [GeneratedRegex(@"^(off|layer|synced|dbl|group|groups|grp|new|default|copy|vel|velocity|rr|mic|ms|bpm|wav|untitled|zone|sample|samples|[a-g]#)$")] private static partial Regex Filler();
     [GeneratedRegex(@"<K2_Group\b[^>]*?\bname=""([^""]{1,200})""")] private static partial Regex XmlGroup();
     [GeneratedRegex(@"""([^""<>]{1,1000}\.(?:wav|ncw|aiff?))""", RegexOptions.IgnoreCase)] private static partial Regex XmlSample();
-    // "@d007SamplesF-001Name.wav": folders, then F and a number, then the name.
-    [GeneratedRegex(@"^.*(F-?\d{3}|[\\/])", RegexOptions.Singleline)] private static partial Regex XmlFolders();
+    // "@d007SamplesF-0123456789Name.wav": folders, then F and 11 characters, then the name.
+    [GeneratedRegex(@"^@.*?F[-\d]\d{10}|^.*[\\/]", RegexOptions.Singleline)] private static partial Regex XmlFolders();
 }

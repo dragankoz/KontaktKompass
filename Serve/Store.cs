@@ -68,7 +68,7 @@ internal sealed class Store(string path)
         return c;
     }
 
-    public const string Columns = "s.id, s.name, s.type, l.name, s.folder, s.path, s.instrument, s.preview, coalesce(s.vendor, s.author, l.company), s.maker_tags, s.guessed_tags, s.key, s.bpm, s.inside";
+    public const string Columns = "s.id, s.name, s.type, l.name, s.folder, s.path, s.instrument, s.preview, coalesce(s.vendor, s.author, l.company), s.maker_tags, s.guessed_tags, s.key, s.bpm, case when s.inside_shared then null else s.inside end";
     public const string From = "sounds s join libraries l on l.id = s.library_id";
 
     public static Sound Read(SqliteDataReader r)

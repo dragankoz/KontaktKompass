@@ -54,7 +54,7 @@ thing = lambda public, children=b"": b"\x01" + struct.pack("<H", 1) + block(b"pr
 
 def instrument(groups, samples, version=3, old=False, encrypted=False):
     """The layout described in Inside.cs."""
-    parts = lambda f: u32(3) + b"\x02" + text("Samples") + b"\x03" + b"\x04" + text(f)
+    parts = lambda f: u32(4) + b"\x01" + text("D") + b"\x02" + text("Samples") + b"\x03" + b"\x04" + text(f)
     if version == 3:
         files = u32(len(samples)) + b"".join(bytes(8) + parts(f) + bytes(20) for f in samples)
     else:
@@ -138,17 +138,20 @@ try:
     put(b / "Extra" / "RIFF BOX Snapshots" / "01 Dry" / "Nylon One.nksn", ni_file())
     put(b / "Extra" / "Guitars" / "Arpeggio.nki", ni_file(tags=["Guitar"]))
 
-    boom = [f"XY - Ruined Boom {i} V {v}.ncw" for i in range(1, 9) for v in (1, 2)]
+    boom = [f"KZ - Ruined Boom {i} V {v}.ncw" for i in range(1, 9) for v in (1, 2)]
     put(b / "By Hand" / "01. Menu One.nki", instrument(["Ruined Boom 1", "Ruined Boom 2", "Group 3"], boom + ["Tiny Zap C#3.wav"]))
     put(b / "By Hand" / "02. Menu Two.nki", instrument(["Glass Shard"], ["Glass Shard 01.wav"], version=2))
     put(b / "By Hand" / "03. Menu Three.nki", instrument(["Rusty Gate"], ["Rusty Gate.aif"], old=True))
     put(b / "By Hand" / "04. Menu Four.nki", instrument(["Secret Thing"], ["Secret Thing.wav"], encrypted=True))
-    xml = b'<K2_Container><K2_Group index="0" name="Wooden Knocks"/><V name="file_ex2" value="@d007SamplesF-001Knock Low 3.wav"/></K2_Container>'
+    put(b / "By Hand" / "Tempo Menu.nki", instrument(["Group 1"], ["QX Purple Loop 01 95bpm.wav", "QX Purple Loop 02 95BPM.wav"]))
+    for i in range(10):
+        put(b / "Pool" / f"Preset {i}.nki", instrument(["Lonely Bagpipe"], ["Lonely Bagpipe 1.wav"]))
+    xml = b'<K2_Container><K2_Group index="0" name="Wooden Knocks"/><V name="file_ex2" value="@d007SamplesF-0012345678Knock Low 3.wav"/></K2_Container>'
     put(b / "By Hand" / "05. Menu Five.nki", b"\x12\x90\xa8\x7f" + bytes(4) + struct.pack("<H", 0x100) + bytes(160) + zlib.compress(xml))
 
     out = run("index", "--root", a, "--root", b, "--db", db)
-    assert "25 sounds in 6 libraries (25 files read" in out, out
-    assert "25 sounds" in (out := run("index", "--db", db)) and "(0 files read" in out, out
+    assert "36 sounds in 7 libraries (36 files read" in out, out
+    assert "36 sounds" in (out := run("index", "--db", db)) and "(0 files read" in out, out
 
     s = Server(db)
     assert s.info["serverInfo"]["name"] == "kontakt-library"
@@ -169,11 +172,14 @@ try:
     assert s("get_sound", sound="Loose One")["instrument"].endswith("Only.nki")
     assert s("get_sound", sound="Nylon One")["instrument"].endswith("Riff Box.nki")
     r = s("search_sounds", text="ruined booms")["results"][0]                          # names inside an instrument
-    assert r["name"] == "01. Menu One" and r["inside"] == "ruined boom (2); xy ruined boom (16)", r
-    assert s("get_sound", sound="01. Menu One")["inside"] == "ruined boom (2); xy ruined boom (16); tiny zap", s("get_sound", sound="01. Menu One")
+    assert r["name"] == "01. Menu One" and r["inside"] == "ruined boom (16)", r
+    assert s("get_sound", sound="01. Menu One")["inside"] == "ruined boom (16); tiny zap", s("get_sound", sound="01. Menu One")
     assert s.names(text="glass shard") == ["02. Menu Two"] and s.names(text="rusty gate") == ["03. Menu Three"] and s.names(text="secret") == []
     assert s("get_sound", sound="05. Menu Five")["inside"] == "wooden knocks; knock low", s("get_sound", sound="05. Menu Five")
     assert "one-shot (as hit)" not in str(s("search_sounds", text="ruined boom")) and s.names(tags=["one-shot"]) == []
+    assert s.names(text="purple loop 95 bpm")[0] == "Tempo Menu"
+    assert s("search_sounds", text="purple loop 95 bpm")["results"][0]["inside"] == "qx purple loop 95 bpm (2)"
+    assert s.names(text="lonely bagpipe") == [] and "bagpipe" in s("get_sound", sound="Preset 3")["inside_shared_by_many_instruments"]
     r = s("search_sounds", text="oboe")
     assert r["total_matches"] == 0 and r["total_loose_matches"] == 1, r
     assert s("search_sounds", text="dark tuba piano")["results"][0]["no_match_for"] == "tuba"
@@ -200,9 +206,9 @@ try:
     r = s("get_sound", sound=piano)
     assert r["snapshots"] == 1 and r["product"] == "Test Keys & Co" and r["company"] == "Test Company", r
     s("get_sound", fails=True, sound="nothing")
-    assert s("list_libraries")["total"] == 6 and s("list_libraries", query="company")["libraries"][0]["snapshots"] == 1
-    assert s("library_overview")["totals"]["sounds"] == 25
-    assert s("run_sql", sql="select count(*) from sounds")["rows"] == [[25]]
+    assert s("list_libraries")["total"] == 7 and s("list_libraries", query="company")["libraries"][0]["snapshots"] == 1
+    assert s("library_overview")["totals"]["sounds"] == 36
+    assert s("run_sql", sql="select count(*) from sounds")["rows"] == [[36]]
     for bad in ("delete from sounds", "drop table sounds", "attach 'x.db' as x", "pragma writable_schema = 1"):
         s("run_sql", fails=True, sql=bad)
     assert b"SECRET" not in db.read_bytes()
@@ -232,10 +238,10 @@ try:
     shutil.rmtree(a / "Old Drums" / "Loops")
     b.rename(tmp / "away")
     out = run("index", "--db", db, code=2)
-    assert "keeping 21 earlier entries" in out and "25 sounds in 6 libraries (2 files read, 1 removed" in out, out
+    assert "keeping 32 earlier entries" in out and "36 sounds in 7 libraries (2 files read, 1 removed" in out, out
     assert s.names(text="flute")[0] == "New Flute" and s.names(text="harpsichord")[0] == "Quiet Piano" and len(s.names(text="warm pad", library="pads")) == 8
     (tmp / "away").rename(b)
-    assert "25 sounds in 6 libraries (0 files read, 0 removed" in run("index", "--db", db)
+    assert "36 sounds in 7 libraries (0 files read, 0 removed" in run("index", "--db", db)
     assert "New Flute" in run("search", "flute", "--db", db)
     run("index", "--root", tmp / "nowhere", "--db", tmp / "other.db", code=1)
     s.p.stdin.close()

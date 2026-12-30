@@ -102,10 +102,9 @@ internal sealed class KontaktTools(Store store, Ears ears)
         using var db = store.Open();
         var s = Store.Find(db, sound);
         var o = Compact(s);
-        foreach (var row in Rows(db, "select s.author, s.vendor, s.description, s.size, s.modified, l.path as library_folder, l.product, l.company from sounds s join libraries l on l.id = s.library_id where s.id = $p0", s.Id))
+        foreach (var row in Rows(db, "select s.author, s.vendor, s.description, case when not s.inside_shared then s.inside end as inside, case when s.inside_shared then substr(s.inside, 1, 1000) end as inside_shared_by_many_instruments, s.size, s.modified, l.path as library_folder, l.product, l.company from sounds s join libraries l on l.id = s.library_id where s.id = $p0", s.Id))
             foreach (var (k, v) in row!.AsObject().ToList())
                 if (v is not null) o[k] = v.DeepClone();
-        if (s.Inside is not null) o["inside"] = s.Inside;
         if (s.Type == "nki")
         {
             var n = Store.Scalar(db, "select count(*) from sounds where instrument = $p0", s.Path);
@@ -158,7 +157,7 @@ internal sealed class KontaktTools(Store store, Ears ears)
     static readonly HashSet<int> AllowedSql = [raw.SQLITE_SELECT, raw.SQLITE_READ, raw.SQLITE_FUNCTION, raw.SQLITE_RECURSIVE];
 
     [McpServerTool(Name = "run_sql", ReadOnly = true, Idempotent = true)]
-    [Description("One read-only SELECT on the index. Tables: sounds(id, library_id, name, type, folder, path, instrument, preview, author, vendor, description, maker_tags, guessed_tags, inside, key, bpm, size, modified), libraries(id, name, path, root, product, company), tags(sound_id, tag, source = maker or guessed), sounds_fts, info.")]
+    [Description("One read-only SELECT on the index. Tables: sounds(id, library_id, name, type, folder, path, instrument, preview, author, vendor, description, maker_tags, guessed_tags, inside, inside_shared, key, bpm, size, modified), libraries(id, name, path, root, product, company), tags(sound_id, tag, source = maker or guessed), sounds_fts, info.")]
     public JsonObject RunSql([Description("SELECT or WITH ... SELECT")] string sql, [Description("1-500")] int max_rows = 100)
     {
         Limit(max_rows, 500);
