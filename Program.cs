@@ -1,0 +1,94 @@
+using System.Text;
+
+namespace KontaktKompass;
+
+internal static class Program
+{
+    public static readonly string Version = typeof(Program).Assembly.GetName().Version!.ToString(3);
+
+    static readonly string Usage = $"""
+        KontaktKompass {Version} - index and search your Kontakt instruments, snapshots and multis
+
+        Usage:
+          KontaktKompass index  --root PATH [--root PATH]... [--db PATH] [--full]
+              Build or refresh the index. Each folder directly under a root is a library. Only new and changed files are
+              read again, unless --full. Libraries on a drive that is offline keep their old entries.
+          KontaktKompass search WORDS... [--type nki|nksn|nkm] [--library NAME] [--limit N] [--db PATH]
+              Search from the command line.
+          KontaktKompass serve  [--db PATH]
+              MCP server (stdio), which Claude starts.
+
+        The index is kontakt-kompass.db next to the program, unless --db says otherwise. Your Kontakt files are only read,
+        never changed.
+        """;
+
+    static int Main(string[] args)
+    {
+        if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
+        {
+            Console.WriteLine(Usage);
+            return args.Length == 0 ? 1 : 0;
+        }
+        try
+        {
+            if (args[0] != "serve") Console.OutputEncoding = new UTF8Encoding(false);
+            var o = Options.Parse(args[1..]);
+            return args[0].ToLowerInvariant() switch
+            {
+                "index" => Indexer.Run(o),
+                "search" => SearchCommand(o),
+                "serve" => Serve.Server.Run(o),
+                _ => throw new ArgumentException($"unknown command '{args[0]}'\n\n{Usage}"),
+            };
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine("error: " + e.Message);
+            return 1;
+        }
+    }
+
+    static int SearchCommand(Options o)
+    {
+        var (total, hits) = new Serve.Store(o.DbPath).Search(string.Join(' ', o.Words), new Serve.Filters(Type: o.Type, Library: o.Library), "relevance", o.Library is null ? 3 : 0, o.Limit, 0);
+        foreach (var h in hits)
+        {
+            Console.WriteLine($"{h.Sound.Name}  [{h.Sound.Type}]  {h.Sound.Library}" + (h.Missing.Count > 0 ? $"  (no match for: {string.Join(", ", h.Missing)})" : ""));
+            Console.WriteLine($"    {h.Sound.Path}");
+        }
+        Console.WriteLine($"{total} found, {hits.Count} shown");
+        return 0;
+    }
+}
+
+internal sealed class Options
+{
+    public List<string> Roots = [], Words = [];
+    public string DbPath = Path.Combine(AppContext.BaseDirectory, "kontakt-kompass.db");
+    public string? Type, Library;
+    public int Limit = 20;
+    public bool Full;
+
+    public static Options Parse(string[] a)
+    {
+        var o = new Options();
+        for (int i = 0; i < a.Length; i++)
+        {
+            string Next() => i + 1 < a.Length ? a[++i] : throw new ArgumentException($"{a[i]} needs a value");
+            switch (a[i])
+            {
+                case "--root": o.Roots.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Next()))); break;
+                case "--db": o.DbPath = Path.GetFullPath(Next()); break;
+                case "--type": o.Type = Next(); break;
+                case "--library": o.Library = Next(); break;
+                case "--limit": o.Limit = int.Parse(Next()); break;
+                case "--full": o.Full = true; break;
+                default:
+                    if (a[i].StartsWith("--")) throw new ArgumentException($"unknown option '{a[i]}'");
+                    o.Words.Add(a[i]);
+                    break;
+            }
+        }
+        return o;
+    }
+}

@@ -1,0 +1,141 @@
+"""Builds made-up Kontakt libraries, indexes them and searches them through the MCP server.
+
+    python tests/smoke_test.py PROGRAM        (the built KontaktKompass, or KontaktKompass.exe)
+"""
+import json, os, shutil, struct, subprocess, sys, tempfile
+from pathlib import Path
+
+PROGRAM = os.path.abspath(sys.argv[1])
+u32 = lambda *n: struct.pack(f"<{len(n)}I", *n)
+text = lambda s: u32(len(s)) + s.encode("utf-16-le")
+texts = lambda l: u32(len(l)) + b"".join(map(text, l))
+
+
+def ni_file(author="", vendor="", tags=(), gap=0):
+    """The layout described in NiFile.cs."""
+    info = (b"DSIN" + u32(1, 1, 1, 1, 2, 1, 0) + text("name") + text(author) + text(vendor) + text("") + u32(0) + b"\xff" * 8
+            + u32(0, 0, 0, 0, 1, 1) + texts(["Library", "Snapshots", "Folder"]) + texts(list(tags)) + u32(0, 0))
+    inner = u32(1) + b"hsin" + bytes(40) + info
+    block = b"DSIN" + u32(0x6C) + struct.pack("<Q", 16 + len(inner)) + inner
+    body = u32(1) + b"hsin" + bytes(200 + gap) + block + b"rest" * 50
+    return struct.pack("<Q", 8 + len(body)) + body
+
+
+def put(path, data=b""):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return str(path)
+
+
+def run(*args, code=0):
+    p = subprocess.run([PROGRAM, *map(str, args)], capture_output=True, encoding="utf-8")
+    assert p.returncode == code, (args, p.returncode, p.stdout, p.stderr)
+    return p.stdout + p.stderr
+
+
+class Server:
+    def __init__(self, db):
+        self.p = subprocess.Popen([PROGRAM, "serve", "--db", str(db)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.n = 0
+        self.info = self.ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "test", "version": "1"})
+        self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def send(self, m):
+        self.p.stdin.write(json.dumps(m).encode() + b"\n")
+        self.p.stdin.flush()
+
+    def ask(self, method, **params):
+        self.n += 1
+        self.send({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params})
+        while True:
+            m = json.loads(self.p.stdout.readline())
+            if m.get("id") == self.n:
+                return m["result"]
+
+    def __call__(self, tool, fails=False, **args):
+        r = self.ask("tools/call", name=tool, arguments=args)
+        assert bool(r.get("isError")) == fails, r
+        return r["content"][0]["text"] if fails else json.loads(r["content"][0]["text"])
+
+    def names(self, **args):
+        return [s["name"] for s in self("search_sounds", **args)["results"]]
+
+
+tmp = Path(tempfile.mkdtemp(prefix="kontakt kömpass "))
+try:
+    a, b, db = tmp / "one" / "kontakt", tmp / "two" / "kontakt", tmp / "kontakt-kompass.db"
+    keys = a / "Test Keys"
+    piano = put(keys / "Instruments" / "Quiet Piano.nki", ni_file("Ann", "Test Maker", ["Kontakt", "Piano/Keys", r"\:Piano\:Upright", r"\.Dark"]))
+    snap = put(keys / "Snapshots" / "Quiet Piano" / "Night" / "Falling Leaves.nksn", ni_file("", "Naitve Instruments", ["Synth Pad", r"\.Evolving", "Sample-based"], gap=9000))
+    preview = put(keys / "Snapshots" / "Quiet Piano" / "Night" / ".previews" / "Falling Leaves.nksn.ogg")
+    put(keys / "test.nicnt", bytes(256) + b"<ProductHints><Product><Name>Test Keys &amp; Co</Name><RegKey>SECRET</RegKey><Company>Test Company</Company></Product></ProductHints>")
+    put(a / "Old Drums" / "BigKit [120].nki", b"\x12\x90\xa8\x7f" + bytes(100))
+    put(a / "Old Drums" / "Loops" / "Evil Groove Am 92bpm.nki", b"")
+    put(a / "Old Drums" / "readme.txt")
+    for i in range(6):
+        put(b / "Pads" / f"Warm Pad {i}.nksn", ni_file(tags=["Synth Pad", r"\.Evolving"]))
+    put(b / "Pads" / "Broken.nksn", ni_file(tags=["Bass"])[:430])
+    put(b / "Pads" / "Set.nkm", ni_file())
+
+    out = run("index", "--root", a, "--root", b, "--db", db)
+    assert "12 sounds in 3 libraries (12 files read" in out, out
+    assert "12 sounds" in (out := run("index", "--db", db)) and "(0 files read" in out, out
+
+    s = Server(db)
+    assert s.info["serverInfo"]["name"] == "kontakt-library"
+    tools = {t["name"] for t in s.ask("tools/list")["tools"]}
+    assert tools == {"search_sounds", "similar_sounds", "get_sound", "list_libraries", "library_overview", "run_sql"}, tools
+
+    r = s("search_sounds", text="a dark upright piano")
+    assert r["results"][0]["file"] == piano and "no_match_for" not in r["results"][0], r
+    assert r["results"][0]["maker_tags"] == "Piano/Keys, Piano: Upright, Dark" and r["results"][0]["maker"] == "Test Maker", r
+    r = s("search_sounds", text="evolving pad", library="Keys")["results"]
+    assert [x["name"] for x in r] == ["Falling Leaves"], r
+    assert (r[0]["instrument"], r[0]["preview"], r[0]["maker"]) == (piano, preview, "Native Instruments"), r
+    assert s("search_sounds", text="dark tuba piano")["results"][0]["no_match_for"] == "tuba"
+    assert len(s.names(text="warm pad")) == 4
+    r = s.names(text="warm pad", library="pads")                                      # no limit of 3 per library when one is named
+    assert len(r) == 8 and all(n.startswith("Warm Pad") for n in r[:6]), r
+    r = s("search_sounds", text="sinister drum loop")["results"][0]                    # through tags guessed from the name
+    assert r["name"] == "Evil Groove Am 92bpm" and "sinister (as dark)" in r["loose_match_for"], r
+    assert s.names(key="8A") == s.names(key="C major", compatible_keys=True) == ["Evil Groove Am 92bpm"]
+    assert s.names(bpm=120) == ["BigKit [120]"] and s.names(bpm=91) == ["Evil Groove Am 92bpm"]
+    assert s.names(type="multi") == ["Set"] and s.names(has_preview=True) == ["Falling Leaves"]
+    assert s.names(tags=["Synth Pad"], vendor="native") == ["Falling Leaves"]
+    assert s.names(tags=["evil", "piano"]) == ["Quiet Piano"]
+    assert s.names(text="100%_\"' (*) or and") is not None and s.names(text="zzzz") == []
+    assert len(s.names(library="pads", limit=5, offset=5)) == 3
+    s("search_sounds", fails=True, key="H")
+    s("search_sounds", fails=True, limit=1000)
+
+    r = s("similar_sounds", sound=snap)["results"]
+    assert r[0]["name"].startswith("Warm Pad") and len(r) == 4, r
+    r = s("get_sound", sound=piano)
+    assert r["snapshots"] == 1 and r["product"] == "Test Keys & Co" and r["company"] == "Test Company", r
+    s("get_sound", fails=True, sound="nothing")
+    assert s("list_libraries")["total"] == 3 and s("list_libraries", query="company")["libraries"][0]["snapshots"] == 1
+    assert s("library_overview")["totals"]["sounds"] == 12
+    assert s("run_sql", sql="select count(*) from sounds")["rows"] == [[12]]
+    for bad in ("delete from sounds", "drop table sounds", "attach 'x.db' as x", "pragma writable_schema = 1"):
+        s("run_sql", fails=True, sql=bad)
+    assert b"SECRET" not in db.read_bytes()
+
+    # While the server runs: one file changed, one added, one gone, and one drive offline.
+    put(Path(piano), ni_file(tags=["Harpsichord"]))
+    put(keys / "Instruments" / "New Flute.nki", ni_file())
+    shutil.rmtree(a / "Old Drums" / "Loops")
+    b.rename(tmp / "away")
+    out = run("index", "--db", db, code=2)
+    assert "keeping 8 earlier entries" in out and "12 sounds in 3 libraries (2 files read, 1 removed" in out, out
+    assert s.names(text="flute") == ["New Flute"] and s.names(text="harpsichord")[0] == "Quiet Piano" and len(s.names(text="warm pad", library="pads")) == 8
+    (tmp / "away").rename(b)
+    assert "12 sounds in 3 libraries (0 files read, 0 removed" in run("index", "--db", db)
+    assert "New Flute" in run("search", "flute", "--db", db)
+    run("index", "--root", tmp / "nowhere", "--db", tmp / "other.db", code=1)
+    s.p.stdin.close()
+    s.p.wait(10)
+    print("all checks passed")
+finally:
+    if "s" in globals():
+        s.p.kill()
+    shutil.rmtree(tmp, ignore_errors=True)

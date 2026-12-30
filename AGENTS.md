@@ -1,0 +1,31 @@
+# KontaktKompass
+
+C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the exe unless `--db`), `serve` is the MCP server
+**kontakt-library** (stdio) over it, `search` does the same from the command line. Modelled on SampleCompass (`app/`).
+
+| File | Role |
+|---|---|
+| `Program.cs` | Commands and options |
+| `NiFile.cs` | Reads the sound info block (maker, tags) of NI files; the layout is described at the top |
+| `Words.cs` | Normalising names, the synonym lists behind guessed tags and searches, keys and tempo |
+| `Indexer.cs` | Scans the roots, reuses unchanged entries, writes a new database and swaps it in |
+| `Serve/Store.cs` | Filters, search and ranking, similarity by tags. Opens the database per call, so `index` can replace it |
+| `Serve/KontaktTools.cs`, `Serve/Server.cs` | The MCP tools, and the instructions Claude gets |
+
+## Rules
+
+- Never write inside a library folder. Never read registration codes out of `.nicnt` files (only Name and Company).
+- This repository is public: no database, no list of the owner's libraries, no sounds and no real NI files in it.
+- Registering the MCP server or changing other settings on the owner's PC needs their OK.
+
+## Good to know
+
+- Sound ids change with every index; `path` is the stable key.
+- `tags.source` is `maker` for what is in the file and for our own tags derived from it, `guessed` for tags from names.
+- Files from before Kontakt 5 have no sound info block. Some newer ones have only the placeholder `KontaktInstrument`.
+- After changing a table, raise `SchemaVersion` in `Indexer.cs`: the next `index` then reads everything again.
+- A synonym that is also a common word in library names (such as "acoustic" for guitar) does more harm than good.
+- `index` exits with 2 when a drive was offline or files couldn't be read.
+- If Claude is running, it holds `bin\publish\KontaktKompass.exe` open and `dotnet publish` fails: quit Claude first.
+
+Test after a change: `python tests/smoke_test.py bin\publish\KontaktKompass.exe` (made-up libraries, about a second).
