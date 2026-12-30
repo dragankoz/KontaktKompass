@@ -50,13 +50,13 @@ internal static class Program
 
     static int SearchCommand(Options o)
     {
-        var (total, hits) = new Serve.Store(o.DbPath).Search(string.Join(' ', o.Words), new Serve.Filters(Type: o.Type, Library: o.Library), "relevance", o.Library is null ? 3 : 0, o.Limit, 0);
+        var (total, loose, hits) = new Serve.Store(o.DbPath).Search(string.Join(' ', o.Words), new Serve.Filters(Type: o.Type, Library: o.Library), "relevance", o.Library is null ? 3 : 0, o.Limit, 0);
         foreach (var h in hits)
         {
-            Console.WriteLine($"{h.Sound.Name}  [{h.Sound.Type}]  {h.Sound.Library}" + (h.Missing.Count > 0 ? $"  (no match for: {string.Join(", ", h.Missing)})" : ""));
+            Console.WriteLine($"{h.Sound.Name}  [{h.Sound.Type}]  {h.Sound.Library}" + (h.Missing.Count > 0 ? $"  (no match for: {string.Join(", ", h.Missing)})" : "") + (h.Loose.Count > 0 ? $"  (loose: {string.Join(", ", h.Loose)})" : ""));
             Console.WriteLine($"    {h.Sound.Path}");
         }
-        Console.WriteLine($"{total} found, {hits.Count} shown");
+        Console.WriteLine($"{total} match all words, {loose} more loosely; {hits.Count} shown");
         return 0;
     }
 }

@@ -5,6 +5,8 @@ namespace KontaktKompass;
 
 /// <summary>
 /// What names say about a sound: normalised words, tags by whole-word match against synonym lists, key and tempo.
+/// Left out on purpose, because in real libraries they mostly mean something else: processed, long, short, low, classic, sd, b3, world,
+/// rise, strike, man, hat, black, leg, palm, fm, glide, motion.
 /// The same lists widen a search ("evil" also finds sounds tagged dark). All of it is a guess from names.
 /// </summary>
 internal static partial class Words
@@ -15,43 +17,43 @@ internal static partial class Words
     static readonly string[][] Lists =
     [
         [   // family
-            "drums: drum drumkit kit kick snare hihat hat tom toms bd sd breakbeat beat beats",
+            "drums: drum drumkit kit kick snare hihat hats tom toms breakbeat beat beats",
             "percussion: perc percussive conga bongo djembe taiko tabla tambourine shaker clap clave cajon timpani frame dhol darbuka udu",
             "cymbal: crash ride splash china gong tamtam",
             "bass: sub subbass 808 contrabass doublebass",
             "piano: grand upright pianoforte klavier", "keys: rhodes wurlitzer wurli epiano clavinet clav harpsichord celesta keyboard",
-            "organ: hammond b3 harmonium accordion", "synth: synthesizer analogue moog juno prophet modular fm wavetable supersaw",
+            "organ: hammond harmonium accordion", "synth: synthesizer analogue moog juno prophet modular wavetable supersaw",
             "guitar: gtr strat telecaster ukulele banjo mandolin bouzouki",
             "plucked: harp zither koto dulcimer kalimba lute kora", "strings: string violin viola cello celli violins",
             "brass: trumpet trombone horn horns tuba flugelhorn", "woodwind: woodwinds flute clarinet oboe bassoon sax saxophone piccolo recorder",
             "vocal: vocals vox voice voices singer sung vocalise acapella", "choir: chorus choral boychoir",
             "mallet: marimba vibraphone vibes xylophone glockenspiel", "bell: bells chime chimes tubular carillon musicbox",
-            "ethnic: world duduk erhu sitar oud ney shakuhachi bansuri didgeridoo bagpipe tribal",
+            "ethnic: duduk erhu sitar oud ney shakuhachi bansuri didgeridoo bagpipe tribal",
             "orchestra: orchestral symphonic philharmonic tutti",
         ],
         [   // sound
             "pad: pads", "lead: leads", "pluck: plucks", "arp: arpeggio arpeggiator arpeggiated arps", "sequence: sequencer seq sequenced",
             "pulse: pulsing pulses ostinato throb", "drone: drones", "texture: textures textural granular grain", "ambience: ambient atmosphere atmo atmos soundscape",
-            "riser: risers rise uplifter buildup", "downer: downlifter downer fall", "hit: hits impact impacts slam boom stab stabs strike",
+            "riser: risers uplifter buildup", "downer: downlifter downer fall", "hit: hits impact impacts slam boom stab stabs",
             "braam: braams bram", "whoosh: whooshes swoosh", "sweep: sweeps", "swell: swells", "transition: transitions", "reverse: reversed reverses backwards",
             "loop: loops groove grooves", "phrase: phrases lick licks riff riffs", "chord: chords", "sting: stings stinger stingers",
             "fx: sfx effect effects foley", "noise: noises static", "glitch: glitches glitchy stutter",
         ],
         [   // mood and character
-            "dark: evil sinister doom shadow ominous gloomy black", "bright: shiny glossy brilliant sparkling", "warm: warmth cozy",
+            "dark: evil sinister doom shadow ominous gloomy", "bright: shiny glossy brilliant sparkling", "warm: warmth cozy",
             "cold: icy frozen ice", "soft: gentle tender delicate mellow quiet", "aggressive: angry brutal hard rage violent savage",
             "tense: tension suspense nervous uneasy anxious", "scary: horror creepy haunted fear nightmare terror", "sad: melancholy melancholic sorrow lonely tears",
             "happy: joyful cheerful playful uplifting", "ethereal: dreamy heavenly angelic celestial airy dream",
-            "cinematic: epic trailer film score movie", "big: huge massive giant colossal", "deep: low",
+            "cinematic: epic trailer film score movie", "big: huge massive giant colossal", "deep: ",
             "metallic: metal steel iron", "distorted: distortion dirty overdrive overdriven crushed gritty grit fuzz saturated",
-            "clean: pure pristine", "lofi: dusty vinyl tape cassette lo-fi worn", "vintage: retro old antique classic", "analog: analogue",
-            "hybrid: processed", "organic: natural", "felt: muffled", "wide: stereo", "evolving: morph morphs morphing moving motion",
-            "female: woman girl soprano alto", "male: man baritone tenor",
+            "clean: pure pristine", "lofi: dusty vinyl tape cassette lo-fi worn", "vintage: retro antique", "analog: analogue",
+            "hybrid: ", "organic: natural", "felt: ", "wide: stereo", "evolving: morph morphs morphing",
+            "female: woman girl soprano alto", "male: baritone tenor",
         ],
         [   // articulation
-            "sustain: sustains sustained sus long", "legato: leg", "staccato: stacc stac short shorts", "spiccato: spicc spic", "pizzicato: pizz pizzicati",
-            "tremolo: trem tremolos", "trill: trills", "marcato: marc", "muted: mute con-sordino sordino palm", "harmonics: harmonic flageolet",
-            "glissando: gliss glide slide", "roll: rolls", "one-shot: oneshot oneshots", "bowed: bow arco", "vibrato: vib",
+            "sustain: sustains sustained sus", "legato: legatos", "staccato: stacc stac", "spiccato: spicc spic", "pizzicato: pizz pizzicati",
+            "tremolo: trem tremolos", "trill: trills", "marcato: marc", "muted: mute sordino", "harmonics: harmonic flageolet",
+            "glissando: gliss", "roll: rolls", "one-shot: oneshot oneshots", "bowed: bow arco", "vibrato: vib",
         ],
     ];
 
@@ -84,10 +86,13 @@ internal static partial class Words
         return Spaces().Replace(b.ToString().Replace("\0", ""), " ").Trim();
     }
 
+    /// <summary>Whether a word names a kind of sound (piano, pad) and not its character (dark, legato).</summary>
+    public static bool IsKind(string word) => Lookup(word).Any(t => t.group <= 1);
+
     /// <summary>The words of a request, without filler such as "a" and "with". Joined pairs that are one term stay together.</summary>
     public static List<string> Query(string text)
     {
-        var words = Join(Plain(text).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var words = Join(Plain(text).Replace("bowed string", "string").Split(' ', StringSplitOptions.RemoveEmptyEntries));
         var kept = words.Where(w => !Stop.Contains(w)).Distinct().ToList();
         return kept.Count > 0 ? kept : words.Distinct().ToList();
     }
@@ -98,7 +103,8 @@ internal static partial class Words
         for (int i = 0; i < w.Length; i++)
         {
             var two = i + 1 < w.Length ? w[i] + " " + w[i + 1] : "";
-            var one = two switch { "one shot" or "one shots" => "one-shot", "lo fi" => "lofi", "hi hat" or "hi hats" => "hihat", "low fi" => "lofi", "music box" => "musicbox", "e piano" => "epiano", _ => null };
+            var one = two switch { "one shot" or "one shots" => "one-shot", "lo fi" => "lofi", "hi hat" or "hi hats" => "hihat", "low fi" => "lofi", "music box" => "musicbox", "e piano" => "epiano",
+                "construction kit" or "construction kits" => "construction-kit", _ => null };
             if (one is null) { l.Add(w[i]); continue; }
             l.Add(one);
             i++;

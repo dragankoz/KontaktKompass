@@ -77,9 +77,15 @@ try:
     put(b / "Pads" / "Broken.nksn", ni_file(tags=["Bass"])[:430])
     put(b / "Pads" / "Set.nkm", ni_file())
 
+    put(b / "Extra" / "Mono One.nki", ni_file(tags=["Bass", "Analog Bass", "Processed"]))
+    put(b / "Extra" / "Warm Glow.nki", ni_file(tags=["Synth Pad", "Analog", "Bass"] + [f"Other {i}" for i in range(25)]))
+    put(b / "Extra" / "Section Legato.nki", ni_file(tags=["Strings"]))
+    put(b / "Single" / "Only.nki", ni_file(tags=["Flute"]))
+    put(b / "Single" / "User" / "Loose One.nksn", ni_file())
+
     out = run("index", "--root", a, "--root", b, "--db", db)
-    assert "12 sounds in 3 libraries (12 files read" in out, out
-    assert "12 sounds" in (out := run("index", "--db", db)) and "(0 files read" in out, out
+    assert "17 sounds in 5 libraries (17 files read" in out, out
+    assert "17 sounds" in (out := run("index", "--db", db)) and "(0 files read" in out, out
 
     s = Server(db)
     assert s.info["serverInfo"]["name"] == "kontakt-library"
@@ -92,8 +98,16 @@ try:
     r = s("search_sounds", text="evolving pad", library="Keys")["results"]
     assert [x["name"] for x in r] == ["Falling Leaves"], r
     assert (r[0]["instrument"], r[0]["preview"], r[0]["maker"]) == (piano, preview, "Native Instruments"), r
+    # One tag among many says less than one among few, and the kind of sound more than its character.
+    assert s.names(text="warm analog bass")[0] == "Mono One"
+    r = s("search_sounds", text="legato bowed strings")["results"][0]
+    assert r["name"] == "Section Legato" and "no_match_for" not in r, r
+    assert "hybrid" not in s("library_overview")["maker_tags"]
+    assert s("get_sound", sound="Loose One")["instrument"].endswith("Only.nki")
+    r = s("search_sounds", text="oboe")
+    assert r["total_matches"] == 0 and r["total_loose_matches"] == 1, r
     assert s("search_sounds", text="dark tuba piano")["results"][0]["no_match_for"] == "tuba"
-    assert len(s.names(text="warm pad")) == 4
+    assert len(s.names(text="warm pad")) == 5
     r = s.names(text="warm pad", library="pads")                                      # no limit of 3 per library when one is named
     assert len(r) == 8 and all(n.startswith("Warm Pad") for n in r[:6]), r
     r = s("search_sounds", text="sinister drum loop")["results"][0]                    # through tags guessed from the name
@@ -109,13 +123,13 @@ try:
     s("search_sounds", fails=True, limit=1000)
 
     r = s("similar_sounds", sound=snap)["results"]
-    assert r[0]["name"].startswith("Warm Pad") and len(r) == 4, r
+    assert r[0]["name"].startswith("Warm Pad") and r[-1]["name"] == "Warm Glow" and len(r) == 5, r
     r = s("get_sound", sound=piano)
     assert r["snapshots"] == 1 and r["product"] == "Test Keys & Co" and r["company"] == "Test Company", r
     s("get_sound", fails=True, sound="nothing")
-    assert s("list_libraries")["total"] == 3 and s("list_libraries", query="company")["libraries"][0]["snapshots"] == 1
-    assert s("library_overview")["totals"]["sounds"] == 12
-    assert s("run_sql", sql="select count(*) from sounds")["rows"] == [[12]]
+    assert s("list_libraries")["total"] == 5 and s("list_libraries", query="company")["libraries"][0]["snapshots"] == 1
+    assert s("library_overview")["totals"]["sounds"] == 17
+    assert s("run_sql", sql="select count(*) from sounds")["rows"] == [[17]]
     for bad in ("delete from sounds", "drop table sounds", "attach 'x.db' as x", "pragma writable_schema = 1"):
         s("run_sql", fails=True, sql=bad)
     assert b"SECRET" not in db.read_bytes()
@@ -126,10 +140,10 @@ try:
     shutil.rmtree(a / "Old Drums" / "Loops")
     b.rename(tmp / "away")
     out = run("index", "--db", db, code=2)
-    assert "keeping 8 earlier entries" in out and "12 sounds in 3 libraries (2 files read, 1 removed" in out, out
-    assert s.names(text="flute") == ["New Flute"] and s.names(text="harpsichord")[0] == "Quiet Piano" and len(s.names(text="warm pad", library="pads")) == 8
+    assert "keeping 13 earlier entries" in out and "17 sounds in 5 libraries (2 files read, 1 removed" in out, out
+    assert s.names(text="flute")[0] == "New Flute" and s.names(text="harpsichord")[0] == "Quiet Piano" and len(s.names(text="warm pad", library="pads")) == 8
     (tmp / "away").rename(b)
-    assert "12 sounds in 3 libraries (0 files read, 0 removed" in run("index", "--db", db)
+    assert "17 sounds in 5 libraries (0 files read, 0 removed" in run("index", "--db", db)
     assert "New Flute" in run("search", "flute", "--db", db)
     run("index", "--root", tmp / "nowhere", "--db", tmp / "other.db", code=1)
     s.p.stdin.close()

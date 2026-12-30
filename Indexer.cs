@@ -214,14 +214,15 @@ internal static class Indexer
     static string Type(SoundFile s) => Path.GetExtension(s.Path)[1..].ToLowerInvariant();
     static string? None(string s) => s == "" ? null : s;
 
-    /// <summary>The instrument a snapshot belongs to: Snapshots\NAME\... goes with NAME.nki, when only one instrument has that name.</summary>
+    /// <summary>The instrument a snapshot belongs to: Snapshots\NAME\... goes with NAME.nki, when only one instrument has
+    /// that name. Otherwise the library's only instrument, if it has just one.</summary>
     static string? Instrument(string folder, ILookup<string, SoundFile> instruments)
     {
         var parts = folder.Split(['\\', '/']);
         int from = Array.FindIndex(parts, p => p.StartsWith("snapshot", StringComparison.OrdinalIgnoreCase));
         for (int i = from + 1; from >= 0 && i < parts.Length; i++)
             if (instruments[Words.Plain(parts[i])].ToList() is [var only]) return only.Path;
-        return null;
+        return instruments.SelectMany(i => i).Take(2).ToList() is [var single] ? single.Path : null;
     }
 
     static SqliteCommand Prepared(SqliteConnection db, string target, int columns, string how = "")

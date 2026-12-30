@@ -36,10 +36,10 @@ internal sealed class KontaktTools(Store store)
         [Description("1-100")] int limit = 20, [Description("Skip this many results")] int offset = 0)
     {
         var filters = new Filters(type, library, tags, vendor, instrument, key, compatible_keys, bpm, bpm_tolerance, has_preview);
-        var (total, hits) = store.Search(text, filters, sort, max_per_library ?? (library is null && instrument is null ? 3 : 0), Limit(limit), Math.Max(0, offset));
+        var (total, loose, hits) = store.Search(text, filters, sort, max_per_library ?? (library is null && instrument is null ? 3 : 0), Limit(limit), Math.Max(0, offset));
         return new JsonObject
         {
-            ["total_matches"] = total,
+            ["total_matches"] = total, ["total_loose_matches"] = loose,
             ["results"] = new JsonArray([.. hits.Select(h =>
             {
                 var o = Compact(h.Sound);
