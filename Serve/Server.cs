@@ -17,9 +17,10 @@ internal static class Server
           oboe. Tell the user when a result is only a partial or loose match.
         - describe_sound: finds sounds by how their preview recording sounds ("warm analog bass", "breathy flute over a drone").
           Use it when the request is about character, or when names and tags find little. Only sounds with a preview can be
-          found. It always returns something: check it against the names and tags. It gets better with a tags filter for the
-          kind of sound, such as ["bass"], and when both searches agree on a sound, say so.
-        - similar_sounds: sounds like a given one, by its preview recording, or by tags if it has none; 'compared' says which.
+          found. It always returns something: check it against the names and tags. The model hears character better than it
+          recognises instruments, so for a certain kind of sound add a tags filter, such as ["bass"].
+        - similar_sounds: sounds like a given one, by its preview recording and tags, or only tags if it has no preview;
+          'compared' says which.
         - get_sound: everything known about one sound, with the snapshots of an instrument.
         - library_overview, list_libraries: what there is, and the tags that filters accept.
         - run_sql: read-only SQL on the index, for anything else.

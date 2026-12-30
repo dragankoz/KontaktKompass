@@ -44,7 +44,12 @@ with tempfile.TemporaryDirectory(prefix="kontakt hören ") as t:
     for n, a in sounds.items():
         (lib / f"{n}.nksn").write_bytes(b"")
         preview = lib / ".previews" / f"{n}.nksn.ogg"
-        soundfile.write(preview, np.stack([a, a], 1), 44100, format="OGG") if a is not None else preview.write_bytes(b"no audio")
+        if a is None:
+            preview.write_bytes(b"no audio")
+            continue
+        with soundfile.SoundFile(preview, "w", 44100, 2, format="OGG") as f:   # in parts: libsndfile's stack overflows on Windows otherwise
+            for i in range(0, len(a), 4096):
+                f.write(np.stack([a, a], 1)[i:i + 4096])
     db = t / "kontakt-kompass.db"
     subprocess.run([PROGRAM, "index", "--root", t / "kontakt", "--db", db], check=True, capture_output=True)
     out = listen(db, "--analyzer", t / "analyzer", "--python", sys.executable, "--limit", 1)

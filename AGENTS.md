@@ -27,6 +27,8 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 - Files from before Kontakt 5 have no sound info block. Some newer ones have only the placeholder `KontaktInstrument`.
 - After changing a table, raise `SchemaVersion` in `Indexer.cs`: the next `index` then reads everything again.
 - A synonym that is also a common word in library names (such as "acoustic" for guitar) does more harm than good.
+- The previews' model hears character well, but often not the instrument. So `describe_sound` and `similar_sounds` add a share
+  for names and tags (`NameWeight`, `TagWeight` in `Ears.cs`).
 - `index` exits with 2 when a drive was offline or files couldn't be read.
 - If Claude is running, it holds `bin\publish\KontaktKompass.exe` open and `dotnet publish` fails: quit Claude first.
 

@@ -66,7 +66,8 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Loading {MODEL_ID} ({'graphics card' if device == 'cuda' else 'processor'})", flush=True)
     clap = Clap(device)
-    probe = clap._text([PROBE]).cpu().numpy()[0].astype(np.float16).tobytes()
+    probe = clap._text([PROBE])
+    probe = (probe.detach() if hasattr(probe, "detach") else probe).cpu().numpy()[0].astype(np.float16).tobytes()
     old = out.execute("select value from info where key = 'probe'").fetchone()
     if old and np.dot(np.frombuffer(old[0], np.float16).astype(np.float32), np.frombuffer(probe, np.float16).astype(np.float32)) < 0.999:
         sys.exit(f"{o.out} was made with another model: delete it to start again")

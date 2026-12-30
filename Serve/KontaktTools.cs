@@ -51,12 +51,12 @@ internal sealed class KontaktTools(Store store, Ears ears)
     }
 
     [McpServerTool(Name = "similar_sounds", ReadOnly = true, Idempotent = true)]
-    [Description("Sounds like a given sound: by its preview recording if it has one, otherwise by tags.")]
+    [Description("Sounds like a given sound: by its preview recording and tags, or only by tags if it has no preview.")]
     public JsonObject SimilarSounds(
         [Description(D_Sound)] string sound, [Description(D_Type)] string? type = null, [Description(D_Library)] string? library = null,
         [Description(D_Tags)] string[]? tags = null, [Description(D_Preview)] bool? has_preview = null,
         [Description("Leave out the sound's own library")] bool other_libraries = false,
-        [Description("auto, audio or tags")] string compare = "auto", [Description("1-100")] int limit = 15)
+        [Description("auto (preview recording and tags), audio or tags")] string compare = "auto", [Description("1-100")] int limit = 15)
     {
         if (compare is not ("auto" or "audio" or "tags")) throw new McpException("compare must be auto, audio or tags");
         var filters = new Filters(type, library, tags, HasPreview: has_preview);
@@ -65,20 +65,25 @@ internal sealed class KontaktTools(Store store, Ears ears)
         using (var db = store.Open())
         {
             source = Store.Find(db, sound);
-            if (compare != "tags") similar = ears.Similar(db, source, filters, other_libraries, Limit(limit));
+            if (compare != "tags") similar = ears.Similar(db, source, filters, compare == "audio", other_libraries, Limit(limit));
         }
         if (similar is null && compare == "audio") throw new McpException("this sound has no preview that was listened to; compare by tags instead");
-        bool audio = similar is not null;
-        similar ??= store.Similar(source.Path, filters, other_libraries, Limit(limit)).Item2;
+        var compared = similar is null ? "tags" : compare == "audio" ? "audio" : "audio and tags";
+        if (similar is null)
+        {
+            using var db = store.Open();
+            if (source.MakerTags is null && source.GuessedTags is null) throw new McpException("this sound has no tags or preview to compare; search by words instead");
+            similar = Store.Best(db, Store.TagLikeness(db, source, filters).Select(p => (p.Key, p.Value)), source, other_libraries, 3, Limit(limit));
+        }
         return new JsonObject
         {
-            ["source"] = Compact(source), ["compared"] = audio ? "audio" : "tags",
+            ["source"] = Compact(source), ["compared"] = compared,
             ["results"] = new JsonArray([.. similar.Select(s => { var o = Compact(s.sound); o["score"] = s.score; return (JsonNode)o; })]),
         };
     }
 
     [McpServerTool(Name = "describe_sound", ReadOnly = true, Idempotent = true)]
-    [Description("Find sounds by what they sound like, by comparing a description with their preview recordings.")]
+    [Description("Find sounds by what they sound like, by comparing a description with their preview recordings; words found in names and tags count too.")]
     public JsonObject DescribeSound(
         [Description("What it should sound like, in English, e.g. 'a warm analog bass', 'distant metallic drone'")] string description,
         [Description(D_Type)] string? type = null, [Description(D_Library)] string? library = null, [Description(D_Tags)] string[]? tags = null, [Description(D_Vendor)] string? vendor = null,

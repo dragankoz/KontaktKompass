@@ -23,6 +23,10 @@ internal static class Listen
         if (o.LimitGiven) { p.ArgumentList.Add("--limit"); p.ArgumentList.Add(o.Limit.ToString()); }
         p.Environment["PYTHONUTF8"] = "1";
         p.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+        // An installed SampleCompass keeps its models in its own folder; without this they would be downloaded once more.
+        var models = Path.Combine(Path.GetFullPath(analyzer), "..", "downloads", "huggingface");
+        if (Environment.GetEnvironmentVariable("HF_HOME") is null && Directory.Exists(Path.Combine(models, "hub", "models--laion--larger_clap_music_and_speech")))
+            (p.Environment["HF_HOME"], p.Environment["HF_HUB_OFFLINE"]) = (Path.GetFullPath(models), "1");
         using var process = Process.Start(p)!;
         process.WaitForExit();
         if (process.ExitCode != 0) return process.ExitCode;

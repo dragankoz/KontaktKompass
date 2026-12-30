@@ -153,6 +153,8 @@ try:
         v.executemany("insert into vectors values(?, 0, 0, ?, null)", [(preview if n == "Falling Leaves" else str(b / "Pads" / ".previews" / f"{n}.nksn.ogg"), struct.pack("<3e", *x)) for n, x in heard.items()])
     v.close()
     r = s("similar_sounds", sound=snap)
+    assert r["compared"] == "audio and tags" and r["results"][0]["name"] == "Warm Pad 1", r
+    r = s("similar_sounds", sound=snap, compare="audio")
     assert r["compared"] == "audio" and [x["name"] for x in r["results"]] == ["Warm Pad 1", "Warm Pad 3", "Warm Pad 2"], r
     assert s("similar_sounds", sound=snap, compare="tags")["compared"] == "tags" and s("similar_sounds", sound=piano)["compared"] == "tags"
     s("similar_sounds", fails=True, sound=piano, compare="audio")

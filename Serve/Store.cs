@@ -81,24 +81,19 @@ internal sealed class Store(string path)
     static readonly double[] Weight = [1.0, 0.8, 0.5, 0.95, 0.7, 0.35, 0.3];
     const int Folder = 1, Maker = 3, Guessed = 4, LibraryGuessed = 5;
 
-    /// <summary>
-    /// Sounds matching the filters and any of the words, best first. What counts is where a word was found (the name says more than
-    /// the library), what it is (the kind of sound, "bass", more than its character, "warm"), and that every word is there. A
-    /// maker's tag counts less in a sound with very many tags.
-    /// A word also matches, for less, through its tag ("evil" -> dark, but also "flute" -> woodwind). Copies of a sound within a
-    /// library are shown once, and with perLibrary > 0 at most that many per library. total: sounds that match every word; loose: those that need a tag for it.
-    /// </summary>
-    public (int total, int loose, List<Hit> hits) Search(string? text, Filters filters, string sort, int perLibrary, int limit, int offset)
+    public sealed record Match(long Id, double Score, List<string> Missing, List<string> Loose, string Name, string Library);
+
+    /// <summary>All sounds that match the filters and at least one of the words, with a score from 0 to 1; not sorted.</summary>
+    public static List<Match> Matches(SqliteConnection db, string? text, Filters filters)
     {
         var (where, args) = filters.Build();
         var words = string.IsNullOrWhiteSpace(text) ? [] : Words.Query(text);
-        using var db = Open();
-        var found = new List<(long id, double score, List<string> missing, List<string> loose, string name, string library)>();
+        var found = new List<Match>();
         if (words.Count == 0)
         {
             using var c = Command(db, $"select s.id, s.name, l.name from {From} where {string.Join(" and ", where)}", args);
             using var r = c.ExecuteReader();
-            while (r.Read()) found.Add((r.GetInt64(0), 0, [], [], r.GetString(1), r.GetString(2)));
+            while (r.Read()) found.Add(new(r.GetInt64(0), 0, [], [], r.GetString(1), r.GetString(2)));
         }
         else
         {
@@ -136,26 +131,40 @@ internal sealed class Store(string path)
                     if (best == 0) missing.Add(t.word); else covered += t.weight;
                     score += best * t.weight;
                 }
-                if (missing.Count < terms.Count) found.Add((r.GetInt64(0), score / allWeight * (0.85 + 0.15 * covered / allWeight), missing, loose, r.GetString(1), r.GetString(2)));
+                if (missing.Count < terms.Count) found.Add(new(r.GetInt64(0), score / allWeight * (0.85 + 0.15 * covered / allWeight), missing, loose, r.GetString(1), r.GetString(2)));
             }
         }
-        int total = found.Count(f => f.missing.Count == 0 && f.loose.Count == 0), looser = found.Count(f => f.missing.Count == 0) - total;
+        return found;
+    }
+
+    /// <summary>
+    /// Sounds matching the filters and any of the words, best first. What counts is where a word was found (the name says more than
+    /// the library), what it is (the kind of sound, "bass", more than its character, "warm"), and that every word is there. A
+    /// maker's tag counts less in a sound with very many tags.
+    /// A word also matches, for less, through its tag ("evil" -> dark, but also "flute" -> woodwind). Copies of a sound within a
+    /// library are shown once, and with perLibrary > 0 at most that many per library. total: sounds that match every word; loose: those that need a tag for it.
+    /// </summary>
+    public (int total, int loose, List<Hit> hits) Search(string? text, Filters filters, string sort, int perLibrary, int limit, int offset)
+    {
+        using var db = Open();
+        var found = Matches(db, text, filters);
+        int total = found.Count(f => f.Missing.Count == 0 && f.Loose.Count == 0), looser = found.Count(f => f.Missing.Count == 0) - total;
         found = sort switch
         {
-            "relevance" => [.. found.OrderByDescending(f => Math.Round(f.score, 3)).ThenBy(f => f.name.Length).ThenBy(f => f.name, StringComparer.OrdinalIgnoreCase)],
-            "name" => [.. found.OrderBy(f => f.missing.Count).ThenBy(f => f.name, StringComparer.OrdinalIgnoreCase)],
-            "random" => [.. found.OrderBy(f => f.missing.Count).ThenBy(_ => Random.Shared.Next())],
+            "relevance" => [.. found.OrderByDescending(f => Math.Round(f.Score, 3)).ThenBy(f => f.Name.Length).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)],
+            "name" => [.. found.OrderBy(f => f.Missing.Count).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)],
+            "random" => [.. found.OrderBy(f => f.Missing.Count).ThenBy(_ => Random.Shared.Next())],
             _ => throw new McpException("sort must be relevance, name or random"),
         };
         var (seen, count, page) = (new HashSet<string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, int>(), new List<(long id, double score, List<string> missing, List<string> loose)>());
         foreach (var f in found)
         {
             if (page.Count == offset + limit) break;
-            if (!seen.Add(f.library + "\n" + f.name)) continue;
-            var n = count.GetValueOrDefault(f.library);
+            if (!seen.Add(f.Library + "\n" + f.Name)) continue;
+            var n = count.GetValueOrDefault(f.Library);
             if (perLibrary > 0 && n >= perLibrary) continue;
-            count[f.library] = n + 1;
-            page.Add((f.id, f.score, f.missing, f.loose));
+            count[f.Library] = n + 1;
+            page.Add((f.Id, f.Score, f.Missing, f.Loose));
         }
         page = [.. page.Skip(offset)];
         var rows = ById(db, page.Select(p => p.id));
@@ -186,38 +195,54 @@ internal sealed class Store(string path)
         throw new McpException($"no such sound: {sound}");
     }
 
-    /// <summary>Sounds with the most tags in common. Rare tags count more than common ones such as "Sample-based"; tags guessed from
-    /// names count less, except those from the sound's own name, which count most.</summary>
-    public (Sound source, List<(Sound sound, double score)>) Similar(string sound, Filters filters, bool otherLibraries, int limit)
+    /// <summary>How much the tags of other sounds resemble those of this one, the best being 1. Rare tags count more than common
+    /// ones such as "Sample-based"; tags guessed from names count less, except those from the sound's own name, which count most.</summary>
+    public static Dictionary<long, double> TagLikeness(SqliteConnection db, Sound source, Filters filters)
     {
-        using var db = Open();
-        var source = Find(db, sound);
         var (where, args) = filters.Build();
         string Arg(object? v) { args.Add(v); return "$p" + (args.Count - 1); }
         where.Add($"s.id <> {Arg(source.Id)}");
-        where.Add($"not (l.name = {Arg(source.Library)} and s.name = {Arg(source.Name)})");
-        if (otherLibraries) where.Add($"l.name <> {Arg(source.Library)}");
         var total = Scalar(db, "select count(*) from sounds");
         var named = Words.Tags(Words.Plain(source.Name)).SelectMany(t => t).ToHashSet();
-        var own = new List<(string tag, double weight)>();
+        var own = new List<string>();
         using (var c = Command(db, "select t.tag, t.source, (select count(*) from tags u where u.tag = t.tag) from tags t where t.sound_id = $p0", [source.Id]))
         using (var r = c.ExecuteReader())
-            while (r.Read()) own.Add((r.GetString(0), Math.Log((double)total / r.GetInt64(2)) * (named.Contains(r.GetString(0)) ? 2 : r.GetString(1) == "maker" ? 1 : 0.5)));
-        if (own.Count == 0) throw new McpException("this sound has no tags to compare; search by words instead");
-        var best = new List<(long id, double score, string library, string name)>();
-        var values = string.Join(", ", own.Select(o => $"({Arg(o.tag)}, {Arg(o.weight)})"));
+            while (r.Read())
+                own.Add($"({Arg(r.GetString(0))}, {Arg(Math.Log((double)total / r.GetInt64(2)) * (named.Contains(r.GetString(0)) ? 2 : r.GetString(1) == "maker" ? 1 : 0.5))})");
+        var scores = new Dictionary<long, double>();
+        if (own.Count == 0) return scores;
         using (var c = Command(db, $"""
-            with own(tag, weight) as (values {values}),
+            with own(tag, weight) as (values {string.Join(", ", own)}),
                  shared as (select t.sound_id id, sum(o.weight * case t.source when 'maker' then 1 else 0.8 end) w from own o join tags t on t.tag = o.tag group by 1)
-            select s.id, x.w / sqrt((select count(*) from tags where sound_id = s.id) + 3.0) score, l.name, s.name
-            from shared x join sounds s on s.id = x.id join libraries l on l.id = s.library_id
-            where {string.Join(" and ", where)} order by score desc limit 2000
+            select s.id, x.w / sqrt((select count(*) from tags where sound_id = s.id) + 3.0)
+            from shared x join sounds s on s.id = x.id join libraries l on l.id = s.library_id where {string.Join(" and ", where)}
             """, args))
         using (var r = c.ExecuteReader())
-            while (r.Read()) best.Add((r.GetInt64(0), r.GetDouble(1), r.GetString(2), r.GetString(3)));
-        var picked = best.DistinctBy(b => (b.library, b.name)).GroupBy(b => b.library).SelectMany(g => g.Take(3)).OrderByDescending(b => b.score).Take(limit).ToList();
-        var rows = ById(db, picked.Select(p => p.id));
-        return (source, [.. picked.Select(p => (rows[p.id], Math.Round(p.score, 3)))]);
+            while (r.Read()) scores[r.GetInt64(0)] = r.GetDouble(1);
+        var best = scores.Count == 0 ? 1 : scores.Values.Max();
+        return scores.ToDictionary(p => p.Key, p => best > 0 ? p.Value / best : 0);
+    }
+
+    /// <summary>The best of these, without copies of a sound within a library or of the source, and at most perLibrary per library (0: no limit).</summary>
+    public static List<(Sound sound, double score)> Best(SqliteConnection db, IEnumerable<(long id, double score)> scored, Sound? source, bool otherLibraries, int perLibrary, int limit)
+    {
+        var (page, seen, count) = (new List<(Sound, double)>(), new HashSet<string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, int>());
+        foreach (var part in scored.OrderByDescending(f => f.score).ThenBy(f => f.id).Chunk(500))
+        {
+            var rows = ById(db, part.Select(p => p.id));
+            foreach (var (id, score) in part)
+            {
+                var s = rows[id];
+                if (source is not null && s.Library == source.Library && (otherLibraries || s.Name == source.Name)) continue;
+                if (!seen.Add(s.Library + "\n" + s.Name)) continue;
+                var n = count.GetValueOrDefault(s.Library);
+                if (perLibrary > 0 && n >= perLibrary) continue;
+                count[s.Library] = n + 1;
+                page.Add((s, Math.Round(score, 3)));
+                if (page.Count == limit) return page;
+            }
+        }
+        return page;
     }
 
     public static long Scalar(SqliteConnection db, string sql, params object?[] args)

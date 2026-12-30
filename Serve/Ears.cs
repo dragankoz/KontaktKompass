@@ -75,49 +75,39 @@ internal sealed class Ears(Store store)
         }
     }
 
-    public int Count => Load().Index.Count;
+    /// <summary>How much words found in names and tags add to the likeness of the recording (both 0 to 1). The model hears character
+    /// and texture well, but often not which instrument it is.</summary>
+    const double NameWeight = 0.25, TagWeight = 0.3;
 
     public List<(Sound sound, double score)> Describe(string text, Filters filters, int perLibrary, int limit)
     {
         if (string.IsNullOrWhiteSpace(text)) throw new McpException("description is empty");
         var h = Load();
+        var q = Embed(h, text.Trim());
         using var db = store.Open();
-        return Nearest(db, h, Embed(h, text.Trim()), filters, null, false, perLibrary, limit);
+        var named = Store.Matches(db, text, filters).ToDictionary(m => m.Id, m => m.Score);
+        return Store.Best(db, Likeness(db, h, q, filters).Select(l => (l.id, l.score + NameWeight * named.GetValueOrDefault(l.id))), null, false, perLibrary, limit);
     }
 
-    /// <summary>Null when this sound has no preview that was listened to.</summary>
-    public List<(Sound sound, double score)>? Similar(SqliteConnection db, Sound source, Filters filters, bool otherLibraries, int limit)
+    /// <summary>Sounds like this one, by recording and, unless audioOnly, tags. Null when it has no preview that was listened to.</summary>
+    public List<(Sound sound, double score)>? Similar(SqliteConnection db, Sound source, Filters filters, bool audioOnly, bool otherLibraries, int limit)
     {
         if (source.Preview is null || !File.Exists(Listen.DbFor(store.DbPath))) return null;
         var h = Load();
-        return h.Index.TryGetValue(source.Preview, out var i) ? Nearest(db, h, h.Data.AsSpan(i * h.Dim, h.Dim).ToArray(), filters, source, otherLibraries, 3, limit) : null;
+        if (!h.Index.TryGetValue(source.Preview, out var i)) return null;
+        var tags = audioOnly ? [] : Store.TagLikeness(db, source, filters);
+        return Store.Best(db, Likeness(db, h, h.Data.AsSpan(i * h.Dim, h.Dim).ToArray(), filters).Select(l => (l.id, l.score + TagWeight * tags.GetValueOrDefault(l.id))), source, otherLibraries, 3, limit);
     }
 
-    static List<(Sound, double)> Nearest(SqliteConnection db, Heard h, float[] q, Filters filters, Sound? source, bool otherLibraries, int perLibrary, int limit)
+    static List<(long id, double score)> Likeness(SqliteConnection db, Heard h, float[] q, Filters filters)
     {
         if (q.Length != h.Dim) throw new McpException($"the model gives {q.Length} numbers, the previews have {h.Dim}");
         var (where, args) = filters.Build();
-        var found = new List<(long id, float score, string library, string name)>();
-        using (var c = Store.Command(db, $"select s.id, s.preview, l.name, s.name from {Store.From} where s.preview is not null and {string.Join(" and ", where)}", args))
-        using (var r = c.ExecuteReader())
-            while (r.Read())
-            {
-                if (!h.Index.TryGetValue(r.GetString(1), out var i)) continue;
-                var (library, name) = (r.GetString(2), r.GetString(3));
-                if (source is not null && (library == source.Library && (otherLibraries || name == source.Name))) continue;
-                found.Add((r.GetInt64(0), TensorPrimitives.Dot<float>(h.Data.AsSpan(i * h.Dim, h.Dim), q), library, name));
-            }
-        var (page, seen, count) = (new List<(long id, float score)>(), new HashSet<string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, int>());
-        foreach (var f in found.OrderByDescending(f => f.score))
-        {
-            if (page.Count == limit) break;
-            if (!seen.Add(f.library + "\n" + f.name)) continue;
-            var n = count.GetValueOrDefault(f.library);
-            if (perLibrary > 0 && n >= perLibrary) continue;
-            count[f.library] = n + 1;
-            page.Add((f.id, f.score));
-        }
-        var rows = Store.ById(db, page.Select(p => p.id));
-        return [.. page.Select(p => (rows[p.id], Math.Round((double)p.score, 3)))];
+        var found = new List<(long, double)>();
+        using var c = Store.Command(db, $"select s.id, s.preview from {Store.From} where s.preview is not null and {string.Join(" and ", where)}", args);
+        using var r = c.ExecuteReader();
+        while (r.Read())
+            if (h.Index.TryGetValue(r.GetString(1), out var i)) found.Add((r.GetInt64(0), TensorPrimitives.Dot<float>(h.Data.AsSpan(i * h.Dim, h.Dim), q)));
+        return found;
     }
 }
