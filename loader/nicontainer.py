@@ -5,6 +5,10 @@ Frame: u64 size, 'DSIN', u32 type, u32 version, inner frame (all but the base ty
 import struct
 
 
+class Unsupported(Exception):
+    pass
+
+
 class Item:
     def __init__(self):
         self.frames = []   # outermost first: [type, version, payload]
@@ -173,27 +177,77 @@ def load(path):
     return preset_state(b)[b"Comp"] if b[:4] == b"VST3" else b
 
 
-def show(it, depth=0):
+def find(it, typ, tag=b"DSIN"):
+    """all (item, frame) with that frame type, also inside uncompressed embedded items"""
+    out = []
     for f in it.frames:
-        p = f[2]
-        print("  " * depth + "frame %s type %d v%d payload %d  %s" % (f[3], f[0], f[1], len(p), p[:56].hex()))
-        if f[0] == 115 and f[3] == b"DSIN" and p[4] == 0:
-            sub, e = parse_item(p, 5)
-            print("  " * depth + "   embedded item, leftover", len(p) - e)
-            show(sub, depth + 2)
-        txt = "".join(chr(c) if 32 <= c < 127 else "" for c in p[:400])
-        if len(txt) > 6 and len(p) < 3000:
-            print("  " * depth + "      " + txt[:200])
-    for idx, t, typ, c in it.children:
-        print("  " * depth + "  child", idx, t, typ)
-        show(c, depth + 2)
+        if (f[3], f[0]) == (tag, typ):
+            out.append((it, f))
+        if (f[3], f[0]) == (b"DSIN", 115) and f[2][4] == 0:
+            out += find(parse_item(f[2], 5)[0], typ, tag)
+    for c in it.children:
+        out += find(c[3], typ, tag)
+    return out
 
 
-if __name__ == "__main__":
-    import sys
-    sys.stdout.reconfigure(encoding="utf-8")
-    for p in sys.argv[1:]:
-        b = load(p)
-        it, end = parse_item(b)
-        print("=====", p, "parsed", end, "of", len(b), "roundtrip", build_item(it) == b[:end], "extra", len(b) - end)
-        show(it)
+def chunks(b, o, end):
+    """Kontakt chunk list: u16 id, u32 size, data"""
+    out = []
+    while o + 6 <= end:
+        i, s = struct.unpack_from("<HI", b, o)
+        if o + 6 + s > end:
+            return None
+        out.append((i, o + 6, s))
+        o += 6 + s
+    return out if o == end else None
+
+
+def structured(b, o, s):
+    """u8 1, u16 version, u32 n private, u32 n public, u32 n children"""
+    if s < 15 or b[o] != 1:
+        return None
+    ver, n = struct.unpack_from("<HI", b, o + 1)
+    p = o + 7
+    if p + n + 4 > o + s:
+        return None
+    priv = (p, n)
+    p += n
+    n, = struct.unpack_from("<I", b, p)
+    p += 4
+    if p + n + 4 > o + s:
+        return None
+    pub = (p, n)
+    p += n
+    n, = struct.unpack_from("<I", b, p)
+    p += 4
+    if p + n != o + s:
+        return None
+    kids = chunks(b, p, p + n)
+    return None if kids is None else (ver, priv, pub, kids)
+
+
+def ch(i, data):
+    return struct.pack("<HI", i, len(data)) + data
+
+
+def unpack(root):
+    """decompressed patch item bytes; refuses anything but plain FastLZ"""
+    hits = [f for _, f in find(root, 115) if f[2][4] == 1]
+    if len(hits) != 1:
+        raise Unsupported("no single compressed patch block (%d)" % len(hits))
+    p = hits[0][2]
+    size, comp = struct.unpack_from("<II", p, 5)
+    try:
+        d, used = lz_unpack(p[13:13 + comp], size)
+    except (ValueError, IndexError):
+        raise Unsupported("patch data is not in a compression this tool knows")
+    if len(d) != size or used != comp or d[12:16] != b"hsin":
+        raise Unsupported("patch data did not unpack cleanly")
+    return d, hits[0]
+
+
+def body_of(d):
+    it = parse_item(d)[0]
+    f = find(it, 109)[0][1]
+    n, = struct.unpack_from("<I", f[2], 12)
+    return it, f, f[2][20:20 + n]

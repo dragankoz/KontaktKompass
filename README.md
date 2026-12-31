@@ -68,8 +68,11 @@ still found by name and tags.
 
 ## Loading a sound into Live (experimental)
 
-**This part is not in this repository yet.** It is a set of separate scripts, tried on one PC only. This section describes how they
-work.
+The Python scripts in [`loader/`](loader) do this. They have been used on one PC only, so expect to have to adjust something.
+
+```
+python loader\load_sound.py "<full path of an .nki or .nksn, as KontaktKompass shows it>"
+```
 
 The problem: Claude controls Ableton Live through [LiveBridge](https://github.com/valentijnh/livebridge-ableton-mcp), which can put
 Kontakt 8 on a track, but can't tell it to open a certain instrument (`.nki`) or snapshot (`.nksn`). There are two ways around that.
@@ -108,12 +111,31 @@ started again, which puts the original back first.
 
 ### What it needs
 
-- Windows, Kontakt 8 as standalone program and VST3, and Python. Tried with Kontakt 8.13.1 and Live 12.4.
+- Windows, Kontakt 8 as standalone program and VST3, and Python 3 without extra packages. Tried with Kontakt 8.13.1 and Live 12.4.
 - Ableton Live open, not playing or recording, with LiveBridge connected.
 - For way 1, a Kontakt 8 preset saved once by hand, as the template.
 - For way 2, in the standalone Kontakt: *Developer Options* switched on, and the audio driver set to *WASAPI (Shared Mode)*, so that
   it doesn't take the sound device away from Live. Developer Options let Kontakt scripts change files and start programs on the PC,
   so run only scripts you trust.
+
+### Settings
+
+Copy `loader\settings.example.json` to `loader\settings.json` and put in your folders. What you leave out is looked for in the usual
+place.
+
+| Setting | What it is |
+|---|---|
+| `livebridge` | The folder with LiveBridge; not needed if its Python package is installed |
+| `kontakt` | `Kontakt 8.exe`, the standalone program. A portable Kontakt works too |
+| `template` | For way 1: a preset of Kontakt 8 that you saved in Live, with exactly one, unprotected instrument in it |
+| `presets` | For way 1: where the presets go, a folder in Live's User Library. They stay there and are used again |
+| `index` | The index, if it isn't `bin\publish\kontakt-kompass.db` |
+| `default_multi` | Kontakt's default multi, `kontakt_def.nkm`, if it isn't found |
+| `kontakt_settings` | `Settings.cfg` of a portable Kontakt, if it isn't found. Only used to see if Developer Options are on |
+| `work` | Where temporary files and the backup of the default multi go |
+
+Without `template` and `presets`, everything is loaded in way 2. To choose the way yourself, add `--route preset` or
+`--route scripted`.
 
 ### Limits
 
@@ -121,7 +143,7 @@ started again, which puts the original back first.
   final checks, and Live's sound stayed on. One was also checked by ear and sounded right.
   Presets from way 1 load too, but have not been checked by ear yet.
 - One sound at a time, always on a new track. Don't add a Kontakt by hand while a sound is loading: it could open with that sound.
-- Multis (`.nkm`) can't be loaded, nor snapshots whose instrument is unknown. Instruments from old Kontakt versions may be refused.
+- Multis (`.nkm`) can't be loaded, nor snapshots whose instrument is unknown.
 - A message in Kontakt, such as one about missing samples, probably stops the loading after two minutes.
 
 ## Without Claude

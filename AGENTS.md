@@ -14,6 +14,10 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 | `Serve/Ears.cs`, `Serve/ClapText.cs` | Search by those vectors; `ClapText.cs` is SampleCompass's text encoder, and its model files are used from there |
 | `Serve/Store.cs` | Filters, search and ranking, similarity by tags. Opens the database per call, so `index` can replace it |
 | `Serve/KontaktTools.cs`, `Serve/Server.cs` | The MCP tools, and the instructions Claude gets |
+| `loader/load_sound.py` | Loads a sound into Live through LiveBridge: by preset, or by the standalone Kontakt and its default multi |
+| `loader/make_preset.py`, `snaptool.py`, `snapmerge.py`, `snapparse.py` | A preset from an unprotected instrument or snapshot |
+| `loader/nicontainer.py`, `fntable.py` | The NI container with its compression, and the list of sample paths |
+| `loader/settings.py`, `index.py` | `settings.json` (not in the repository) and looking up sounds in the index |
 
 ## Rules
 
@@ -21,6 +25,7 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 - This repository is public: no database, no list of the owner's libraries, no sounds and no real NI files in it.
 - Registering the MCP server or changing other settings on the owner's PC needs their OK.
 - Encrypted instruments are left alone: never add a way around protection.
+- The loader must always put Kontakt's default multi back, and must not use a multi that lost the protection mark of its source.
 
 ## Good to know
 
@@ -36,3 +41,4 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 
 Test after a change: `python tests/smoke_test.py bin\publish\KontaktKompass.exe` (made-up libraries, about a second).
 `tests/listen_test.py` does the same for `listen`, with a stand-in for the model; it needs numpy, soundfile and soxr.
+`python tests/loader_test.py` tests the loader with stand-ins for LiveBridge and Kontakt; it needs nothing else.

@@ -6,3 +6,4 @@ obj/
 *.db-*
 *.db.new
 __pycache__/
+loader/settings.json

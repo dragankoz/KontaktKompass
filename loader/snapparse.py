@@ -49,7 +49,7 @@ def group(r):
 def strings(r):
     n=r.u32()
     if n>200000: raise Bad("string count %d at %d"%(n,r.p))
-    a=r.p; out=[]
+    out=[]
     for _ in range(n):
         out.append(r.take(r.u32()))
     return out
@@ -62,30 +62,9 @@ def snapshot(f):
     if g.p!=len(g.b): raise Bad("groups leave %d of %d bytes"%(len(g.b)-g.p,len(g.b)))
     r1=rack(r)[0]; r2=rack(r)[0]; buses=[struct_obj(r) for _ in range(16)]
     main=rack(r)[0] if v>=3 else None
-    a=r.p; scripts=[]
+    scripts=[]
     for _ in range(5):
         q=r.p; strings(r); scripts.append(f[q:r.p])
     if v==2: main=rack(r)[0]
     if r.p!=len(f): raise Bad("%d bytes left over"%(len(f)-r.p))
     return dict(v=v,pre=pre,groups=groups,insert=r1,send=r2,buses=buses,main=main,scripts=scripts)
-
-def script_split(b):
-    """0x06 chunk -> (everything before the saved values, saved values, rest). Layout: u8 0, u16 version, u32 n source,
-    3 bytes, u32 n digest, u32 n name, u32 -1, saved values (or -1 / empty for an unused slot)"""
-    r=R(b); r.take(3); n=r.u32()
-    if n==0xffffffff: return None
-    for lead in (3,2,1,0,4,5,6,7,8):
-        t=R(b,r.p)
-        try:
-            t.take(n); t.take(lead)
-            d=t.u32()
-            if d not in (0,16,0xffffffff): continue
-            if d==16: t.take(d)
-            m=t.u32()
-            if m>400 and m!=0xffffffff: continue
-            if m!=0xffffffff: t.take(m)
-            if t.take(4)!=b"\xff"*4: continue
-            q=t.p; strings(t)
-            if len(b)-t.p<=16: return b[:q],b[q:t.p],b[t.p:],lead
-        except (Bad,struct.error): pass
-    return False

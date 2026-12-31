@@ -1,11 +1,10 @@
 """Snapshot (.nksn) + its readable parent instrument (.nki) -> one instrument chunk and file table.
 Anything that is not fully understood raises Unsupported or Bad; nothing is guessed."""
-import math, re, struct
-from make_preset import Unsupported, ch, chunks, load, parse_item, read_nki, structured, unpack, body_of, find
+import re, struct
+from nicontainer import Unsupported, body_of, ch, chunks, find, load, parse_item, structured, unpack
 from fntable import read_path, read_v2, write_path
 from snapparse import Bad, R, rack, snapshot, strings, slot
 
-SUFFIX = re.compile(rb"^.{2}(.)\x04", re.S)
 
 def snap_chunks(path):
     raw = load(path)

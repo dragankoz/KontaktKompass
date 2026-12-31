@@ -1,33 +1,67 @@
-r"""Load any Kontakt sound into the open Live set, on a new MIDI track, without the screen.
+r"""Load a Kontakt sound into the open Live set, on a new MIDI track, without the screen.
 
-  python -B load_sound.py "<full path of an .nki or .nksn, as in kontakt.db>" [--route auto|preset|scripted]
+  python load_sound.py "<full path of an .nki or .nksn, as in the index>" [--route auto|preset|scripted]
 
 preset   : a readable sound becomes a .vstpreset that Live loads (make_preset.py)
 scripted : the standalone Kontakt 8 opens the sound itself and saves a multi (settings only, still protected); the multi is
            Kontakt's default for a moment while Live creates a new Kontakt 8; then the original default is put back.
-Needs Developer Options in the standalone Kontakt. Never saves the set, plays, or writes into a library folder.
+README.md says what it needs. Never saves the set, plays, or writes into a library folder. Windows only.
 """
-import hashlib, json, msvcrt, os, shutil, sqlite3, subprocess, sys, time
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
 
-LAB = ""
-RUN = LAB + r"\run"
-KROOT = ""
-EXE = KROOT + r"\Kontakt 8\x64\Kontakt 8.exe"
-DEFAULT = KROOT + r"\UserData\Kontakt 8\default\kontakt_def.nkm"
-SETTINGS = KROOT + r"\UserData\Settings.cfg"
-ORIGINAL, PENDING, LOCK = RUN + r"\original_default.nkm", RUN + r"\swap_pending.json", RUN + r"\lock"
+import index
+import settings
+from make_preset import preset_for
+from nicontainer import Unsupported, load, parse_item
+
 KONTAKT_URI = "query:Plugins#VST3:Native%20Instruments:Kontakt%208"
-INDEX = ""
-sys.path[:0] = [LAB, ""]
-from livebridge_mcp import BridgeClient, BridgeError, load_config
-from parents import parent_of
-from make_preset import Unsupported, find, load, parse_item, preset_for
 
 T0 = time.time()
 
 
 class Stop(Exception):
     pass
+
+
+class Paths:
+    """the files this uses; filled in by use()"""
+
+
+def use(cfg):
+    run = lambda name: os.path.join(cfg.work, name)
+    Paths.kontakt, Paths.default, Paths.settings = cfg.kontakt, cfg.default_multi, cfg.kontakt_settings
+    Paths.original, Paths.pending, Paths.lock = run("original_default.nkm"), run("swap_pending.json"), run("lock")
+    Paths.log, Paths.script, Paths.multi = run("log.txt"), run("job.lua"), run("sound.nkm")
+    os.makedirs(cfg.work, exist_ok=True)
+
+
+def lock():
+    """only one load at a time; held until the program ends"""
+    import msvcrt
+    f = open(Paths.lock, "a+")
+    f.seek(0)
+    try:
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        raise Stop("another run is still going")
+    return f
+
+
+def bridge(cfg):
+    """LiveBridge's own client; it finds its address and token itself"""
+    if cfg.livebridge:
+        sys.path[1:1] = [os.path.join(cfg.livebridge, "mcp_server"), cfg.livebridge]
+    try:
+        from livebridge_mcp import BridgeClient, load_config
+    except ImportError as e:
+        raise Stop('LiveBridge\'s Python package was not found; set "livebridge" in settings.json (%s)' % e)
+    return BridgeClient.from_config(load_config())
 
 
 def say(*a):
@@ -54,21 +88,21 @@ def write(p, data):
 
 def restore():
     """put the original default back if a swap is pending; checked by checksum"""
-    if not os.path.exists(PENDING):
+    if not os.path.exists(Paths.pending):
         return False
-    want = json.load(open(PENDING))
-    if sha(ORIGINAL) != want["original"]:
-        raise Stop("the backup of the default multi is damaged: " + ORIGINAL)
-    now = sha(DEFAULT) if os.path.exists(DEFAULT) else None
+    want = json.load(open(Paths.pending))
+    if sha(Paths.original) != want["original"]:
+        raise Stop("the backup of the default multi is damaged: " + Paths.original)
+    now = sha(Paths.default) if os.path.exists(Paths.default) else None
     if now not in (want["original"], want["swapped"], None):  # someone saved a new default meanwhile: theirs wins
-        os.remove(PENDING)
+        os.remove(Paths.pending)
         say("the default multi was changed by someone else during the swap; left as it is")
         return True
     if now != want["original"]:
-        write(DEFAULT, open(ORIGINAL, "rb").read())
-    if sha(DEFAULT) != want["original"]:
-        raise Stop("the default multi could not be restored; the original is " + ORIGINAL)
-    os.remove(PENDING)
+        write(Paths.default, open(Paths.original, "rb").read())
+    if sha(Paths.default) != want["original"]:
+        raise Stop("the default multi could not be restored; the original is " + Paths.original)
+    os.remove(Paths.pending)
     return True
 
 
@@ -136,9 +170,15 @@ def lua(s):
 
 def export(nki, snap, multi):
     """the standalone Kontakt loads the sound and saves a multi; only the process started here is closed"""
-    if "\nDeveloperFeatures=dw:1" not in open(SETTINGS, encoding="utf-8", errors="replace").read():
-        raise Stop("Developer Options is off in the standalone Kontakt")
-    log, script = RUN + r"\log.txt", RUN + r"\job.lua"
+    if not os.path.exists(Paths.kontakt):
+        raise Stop('Kontakt 8 is not at %s; set "kontakt" in settings.json' % Paths.kontakt)
+    if not os.path.exists(Paths.default):
+        raise Stop("no default multi at %s; save one in Kontakt, or set \"default_multi\" in settings.json" % Paths.default)
+    if os.path.exists(Paths.settings):  # only a portable Kontakt has this file
+        with open(Paths.settings, encoding="utf-8", errors="replace") as f:
+            if "\nDeveloperFeatures=dw:1" not in f.read():
+                raise Stop("Developer Options is off in the standalone Kontakt")
+    log, script = Paths.log, Paths.script
     for p in (log, multi):
         if os.path.exists(p):
             os.remove(p)
@@ -157,7 +197,7 @@ say("finished", tostring(ok), tostring(err)); log:close()
     open(script, "w", encoding="utf-8", newline="\n").write(body)
     si = subprocess.STARTUPINFO()
     si.dwFlags, si.wShowWindow = subprocess.STARTF_USESHOWWINDOW, 7  # minimised, without taking the focus
-    p = subprocess.Popen([EXE, script], cwd=os.path.dirname(EXE), startupinfo=si)
+    p = subprocess.Popen([Paths.kontakt, script], cwd=os.path.dirname(Paths.kontakt), startupinfo=si)
     text = ""
     try:
         end = time.time() + 120
@@ -167,7 +207,7 @@ say("finished", tostring(ok), tostring(err)); log:close()
                 break
             time.sleep(0.1)
         else:
-            raise Stop("the standalone Kontakt didn't finish in 2 minutes; it may be showing a message" if p.poll() is None else "the standalone Kontakt closed early")
+            raise Stop("the standalone Kontakt didn't finish in 2 minutes; it may be showing a message, or Developer Options is off" if p.poll() is None else "the standalone Kontakt closed early")
         for line in text.strip().splitlines():
             say("   Kontakt:", line)
         if "finished true" not in text or not os.path.exists(multi):
@@ -195,8 +235,8 @@ def load_device(live, uri, track):
         raise Stop("Live didn't insert a Kontakt 8: " + json.dumps(d)[:200])
 
 
-def by_preset(live, path, title):
-    out, code, _ = preset_for(path)
+def by_preset(live, sound, title, cfg):
+    out, code, _ = preset_for(sound, cfg)
     say("preset:", os.path.basename(out))
     r = live.request("browser.search", {"query": code, "root": "user_library", "refresh": True, "max_seconds": 40}, 60)
     hits = [x for x in r["results"] if x["name"] == os.path.basename(out)]
@@ -209,7 +249,7 @@ def by_preset(live, path, title):
 
 
 def by_script(live, path, nki, title):
-    multi = RUN + r"\sound.nkm"
+    multi = Paths.multi
     src = flags(nki)
     try:
         export(nki, path if path != nki else None, multi)
@@ -222,13 +262,13 @@ def by_script(live, path, nki, title):
         track = live.request("tracks.create", {"type": "midi", "name": title}, 15)["index"]
         say("track added")
         data = open(multi, "rb").read()
-        shutil.copyfile(DEFAULT, ORIGINAL)
-        with open(PENDING, "w") as f:
-            json.dump({"original": sha(ORIGINAL), "swapped": hashlib.sha256(data).hexdigest()}, f)
+        shutil.copyfile(Paths.default, Paths.original)
+        with open(Paths.pending, "w") as f:
+            json.dump({"original": sha(Paths.original), "swapped": hashlib.sha256(data).hexdigest()}, f)
             f.flush(); os.fsync(f.fileno())
         t = time.time()
         try:
-            write(DEFAULT, data)
+            write(Paths.default, data)
             load_device(live, KONTAKT_URI, track)
             say("Live has created the Kontakt")
             while time.time() - t < 3 and all(x.startswith("#") for x in names(live, track)):
@@ -250,39 +290,31 @@ def main():
         i = a.index("--route"); route = a[i + 1]; del a[i:i + 2]
     if len(a) != 1 or route not in ("auto", "preset", "scripted"):
         sys.exit(__doc__)
-    os.makedirs(RUN, exist_ok=True)
-    lock = open(LOCK, "a+")
-    lock.seek(0)
-    try:
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-    except OSError:
-        raise Stop("another run is still going")
+    cfg = settings.read()
+    use(cfg)
+    held = lock()
     if restore():
         say("a swap from an interrupted run was put right first")
-    db = sqlite3.connect(INDEX, uri=True)
-    row = db.execute("select path,type,name from sounds where type in('nki','nksn') and path=? collate nocase", (os.path.abspath(a[0]),)).fetchone()
-    db.close()
-    if not row:
+    sound = index.sound(cfg.index, a[0])
+    if not sound:
         raise Stop("not an .nki or .nksn in the index")
-    path, kind, name = row
-    parent = parent_of(path) if kind == "nksn" else None
-    if kind == "nksn" and not parent:
+    path, nki = sound.path, sound.instrument if sound.type == "nksn" else sound.path
+    if not nki:
         raise Stop("the snapshot's instrument isn't known, so it can't be loaded")
-    nki = parent if kind == "nksn" else path
     for p in {path, nki}:
         if not os.path.exists(p):
             raise Stop("not on disk: " + p)
     if free_gb() < 4:
         raise Stop("less than 4 GB of memory free")
-    live = BridgeClient.from_config(load_config())
+    live = bridge(cfg)
     idle(live)
-    title, track = os.path.splitext(name)[0], None
+    title, track = os.path.splitext(os.path.basename(path))[0], None
     audio = audio_runs(live)
     if not audio:
         say("note: Live's audio engine isn't running, so nothing will be heard and loading takes about 20 s longer")
     if route != "scripted":
         try:
-            track = by_preset(live, path, title); used = "preset"
+            track = by_preset(live, sound, title, cfg); used = "preset"
         except Unsupported as e:
             if route == "preset":
                 raise Stop(str(e))
@@ -294,6 +326,7 @@ def main():
         raise Stop("loaded, but Live shows a message")
     if audio and not audio_runs(live):
         raise Stop("loaded, but Live's audio engine stopped during the run")
+    held.close()
     say("OK route=%s track=%d '%s'" % (used, track, title))
     say("controls:", ", ".join(x for x in n[:12]) if not all(x.startswith("#") for x in n) else "this instrument gives no control names, so check it by ear")
 
@@ -301,6 +334,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Stop, BridgeError, Unsupported, OSError, ValueError) as e:
-        say("STOPPED:", e)
+    except Exception as e:  # LiveBridge's errors too; restore() has run by now
+        say("STOPPED:", e if isinstance(e, (Stop, Unsupported)) else "%s: %s" % (type(e).__name__, e))
         sys.exit(1)

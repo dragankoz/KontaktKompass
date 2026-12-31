@@ -1,9 +1,9 @@
 """Snapshots: put a readable .nksn's settings into its readable instrument. Nothing is written.
 A reverb file the snapshot brings along must exist: on disk, in Kontakt's own content, or by exact name (case ignored)
 in the directory of the library's own resource file. Otherwise the snapshot is refused."""
-import functools, mmap, os, struct
-from fntable import text
-from make_preset import Unsupported, absolute, folder_of, file_of
+import functools, mmap, os
+from fntable import absolute, file_of, folder_of
+from nicontainer import Unsupported
 from snapmerge import merge, snap_chunks
 
 

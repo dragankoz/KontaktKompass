@@ -1,0 +1,6 @@
+{
+  "livebridge": "C:\\path\\to\\livebridge-ableton-mcp",
+  "kontakt": "C:\\Program Files\\Native Instruments\\Kontakt 8\\Kontakt 8.exe",
+  "template": "C:\\path\\to\\my template.vstpreset",
+  "presets": "C:\\path\\to\\Ableton\\User Library\\KontaktKompass"
+}

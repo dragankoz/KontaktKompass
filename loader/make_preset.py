@@ -8,114 +8,18 @@ import hashlib
 import os
 import re
 import shutil
-import sqlite3
 import struct
 import sys
 import time
 
-from nicontainer import build_item, load, lz_pack, lz_unpack, parse_item, preset_state
-from inner import chunks, find
-from ktree import structured
-from fntable import read_path, text, write_path
+import index
+import settings
+import snaptool
+from fntable import file_of, fix_table, folder_of, read_path
+from nicontainer import (Unsupported, body_of, build_item, ch, chunks, find, load, lz_pack, lz_unpack, parse_item, preset_state,
+                         structured, unpack)
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-TEMPLATE = ""
-
-
-class Unsupported(Exception):
-    pass
-
-
-def unpack(root):
-    """decompressed patch item bytes; refuses anything but plain FastLZ"""
-    hits = [f for _, f in find(root, 115) if f[2][4] == 1]
-    if len(hits) != 1:
-        raise Unsupported("no single compressed patch block (%d)" % len(hits))
-    p = hits[0][2]
-    size, comp = struct.unpack_from("<II", p, 5)
-    try:
-        d, used = lz_unpack(p[13:13 + comp], size)
-    except (ValueError, IndexError):
-        raise Unsupported("patch data is not in a compression this tool knows")
-    if len(d) != size or used != comp or d[12:16] != b"hsin":
-        raise Unsupported("patch data did not unpack cleanly")
-    return d, hits[0]
-
-
-def body_of(d):
-    it = parse_item(d)[0]
-    f = find(it, 109)[0][1]
-    n, = struct.unpack_from("<I", f[2], 12)
-    return it, f, f[2][20:20 + n]
-
-
-def absolute(segs, folder):
-    """folder: list of (kind, text) of the .nki's own folder"""
-    if not segs or segs[0][0] in (1, 6):  # 6 = Kontakt's own content folder
-        return segs
-    base, rest = list(folder), list(segs)
-    while rest and rest[0][0] == 3:
-        if len(base) <= 1:
-            raise Unsupported("path goes above the drive")
-        base.pop()
-        rest.pop(0)
-    if any(k == 3 for k, _ in rest):
-        raise Unsupported("unexpected path form " + text(segs))
-    if any(k not in (2, 4, 8) for k, _ in rest):
-        raise Unsupported("unexpected path kind " + text(segs))
-    return base + rest
-
-
-def fix_table(b, folder):
-    """returns new table and the list of absolute paths"""
-    ver, = struct.unpack_from("<H", b)
-    paths = []
-
-    def conv(p):
-        segs, p = read_path(b, p)
-        segs = absolute(segs, folder)
-        paths.append(segs)
-        return write_path(segs), p
-
-    if ver == 2:
-        out, p = bytearray(b[:2]), 2
-        for _ in range(2):
-            n, = struct.unpack_from("<I", b, p)
-            out += b[p:p + 4]
-            p += 4
-            samples = n
-            for _ in range(n):
-                w, p = conv(p)
-                out += w
-        # per sample u64 time and u32 position in its container; then reverb, picture and similar files, u16 each
-        n = samples
-        out += b[p:p + 12 * n]
-        p += 12 * n
-        n, = struct.unpack_from("<I", b, p)
-        out += b[p:p + 4]
-        p += 4
-        for _ in range(n):
-            segs, p = read_path(b, p)
-            out += write_path(absolute(segs, folder))
-        if len(b) - p < 2 * n:
-            raise Unsupported("file table ends early")
-        return bytes(out + b[p:]), paths
-    if ver == 3:
-        n, = struct.unpack_from("<I", b, 2)
-        out, p = bytearray(b[:14]), 14
-        for i in range(n):
-            w, p = conv(p)
-            step = 28 if i < n - 1 else 20
-            out += w + b[p:p + step]
-            p += step
-        if p != len(b):
-            raise Unsupported("file table has %d unread bytes" % (len(b) - p))
-        return bytes(out), paths
-    raise Unsupported("file table version %d" % ver)
-
-
-def ch(i, data):
-    return struct.pack("<HI", i, len(data)) + data
+UNREADABLE = (ValueError, struct.error, IndexError, KeyError, UnicodeDecodeError, StopIteration, AssertionError)
 
 
 def with_children(b, st, start, kids):
@@ -182,16 +86,10 @@ def read_nki(path):
     return program, body[tab[0][1]:tab[0][1] + tab[0][2]]
 
 
-def folder_of(nki):
-    drive, rest = os.path.splitdrive(os.path.dirname(os.path.abspath(nki)))
-    return [(1, drive[0])] + [(2, x) for x in rest.split("\\") if x]
-
-
-def make(nki, template=TEMPLATE, snap=None):
+def make(nki, template, snap=None):
     """snap: a snapshot of this instrument; its settings are put into the instrument first"""
     program, table = read_nki(nki)
     if snap:
-        import snaptool
         program, table = snaptool.merged(snap, nki, program, table)
     table, paths = fix_table(table, folder_of(nki))
 
@@ -247,9 +145,6 @@ def check(preset, program, table):
     assert body[o + 4:o + s] == program
 
 
-ROOTS = ()
-OUT = ""
-INDEX = ""
 _dirs = {}
 
 
@@ -266,25 +161,15 @@ def on_disk(p):
     return n in _dirs[d] or any(stem + e in _dirs[d] for e in (".ncw", ".wav", ".aif", ".aiff"))
 
 
-def file_of(segs):
-    """the file (or the container holding it) that a path needs"""
-    p = segs[0][1] + ":\\"
-    for k, t in segs[1:]:
-        p = os.path.join(p, t)
-        if k == 8:
-            break
-    return os.path.normpath(p)
-
-
-def missing(paths):
+def missing(paths, roots):
     """(files not on disk, files outside the library folders, which are not looked at)"""
     need = {file_of(s) for s in paths if len(s) > 1 and s[0][0] != 6 and s[-1][0] in (4, 8)}  # folder-only entries are not samples
-    outside = sorted(p for p in need if not (p.lower() + "\\").startswith(ROOTS))
+    outside = sorted(p for p in need if not (p.lower() + "\\").startswith(roots))
     out = set(outside)
     return sorted(p for p in need if p not in out and not on_disk(p)), outside
 
 
-def convertible(nki):
+def convertible(nki, roots):
     """(status, reason, details); status "ok" means make() should work and every sample file is there"""
     d = {}
     try:
@@ -305,75 +190,76 @@ def convertible(nki):
         except Unsupported as e:
             return "older_format" if old else "unknown_layout", str(e), d
         d["table"] = struct.unpack_from("<H", table)[0]
-        folder = os.path.splitdrive(os.path.dirname(os.path.abspath(nki)))
-        folder = [(1, folder[0][0])] + [(2, x) for x in folder[1].split("\\") if x]
         try:
-            paths = fix_table(table, folder)[1]
+            paths = fix_table(table, folder_of(nki))[1]
         except (Unsupported, ValueError, struct.error, IndexError) as e:
             return "unknown_file_list", "file list not understood: %s" % e, d
-        gone, outside = missing(paths)
+        gone, outside = missing(paths, roots)
         d.update(files=len(paths), missing=len(gone), outside=len(outside), example=(gone + outside + [None])[0])
         if gone or outside:
             return "missing_samples", "%d of %d files not in the library folders, e.g. %s" % (
                 len(gone) + len(outside), len(paths), d["example"]), d
         return "ok", "", d
-    except (ValueError, struct.error, IndexError, KeyError, UnicodeDecodeError, StopIteration) as e:
+    except UNREADABLE as e:
         return "unknown_layout", "%s: %s" % (type(e).__name__, e), d
 
 
-def preset_for(sound):
-    """(preset path, search text, reused); raises Unsupported with the reason"""
-    db = sqlite3.connect("file:%s?mode=ro" % INDEX.replace("\\", "/"), uri=True)
-    row = db.execute("select path, library, name, type from sounds where type in ('nki','nksn') and path=? collate nocase",
-                     (os.path.abspath(sound),)).fetchone()
-    db.close()
-    if not row:
-        raise Unsupported("not an .nki or .nksn in the index")
-    path, library, name, kind = row
-    snap = kind == "nksn"
-    parent = None
-    if snap:
-        from parents import parent_of
-        parent = parent_of(path)
-    if snap and not parent:
-        raise Unsupported("the snapshot's instrument isn't in the index")
-    nki = parent if snap else path
-    for p in {path, nki}:
+def preset_for(sound, cfg):
+    """(preset path, search text, reused) for a sound from the index; raises Unsupported with the reason"""
+    if not cfg.template or not cfg.presets:
+        raise Unsupported('"template" and "presets" are not set in settings.json')
+    if not os.path.exists(cfg.template):
+        raise Unsupported("the template preset is not on disk: " + cfg.template)
+    snap = sound.type == "nksn"
+    nki = sound.instrument if snap else sound.path
+    if not nki:
+        raise Unsupported("the snapshot's instrument isn't known")
+    for p in {sound.path, nki}:
         if not os.path.exists(p):
             raise Unsupported("no longer on disk: " + p)
-    status, why, _ = convertible(nki)  # also on reuse: samples may have moved
+    status, why, _ = convertible(nki, index.roots(cfg.index))  # also on reuse: samples may have moved
     if status != "ok":
         raise Unsupported(("its instrument: " if snap else "") + why)
-    # the code is unique to this file and version, so equal names in other libraries never collide
-    key = "2"  # version of this tool's output
-    for p in ([path, nki] if snap else [path]):
+    # the code is unique to these files and versions, so equal names in other libraries never collide
+    key = "3"  # version of this tool's output
+    for p in ([sound.path, nki] if snap else [nki]) + [cfg.template]:
         st = os.stat(p)
         key += "|%s|%d|%d" % (p.lower(), st.st_size, st.st_mtime_ns)
     code = "KG" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:8]
-    label = os.path.splitext(name)[0] + (" - " + os.path.splitext(os.path.basename(nki))[0] if snap else "")
-    title = re.sub(r'[<>:"/\\|?*%#\x00-\x1f]', " ", "%s - %s" % (label, library))
-    out = os.path.join(OUT, "%s %s.vstpreset" % (" ".join(title.split())[:110].strip(), code))
+    stem = lambda p: os.path.splitext(os.path.basename(p))[0]
+    label = stem(sound.path) + (" - " + stem(nki) if snap else "")
+    title = re.sub(r'[<>:"/\\|?*%#\x00-\x1f]', " ", "%s - %s" % (label, sound.library))
+    out = os.path.join(cfg.presets, "%s %s.vstpreset" % (" ".join(title.split())[:110].strip(), code))
     if os.path.exists(out):
         return out, code, True
-    data, _ = make(nki, snap=path if snap else None)
-    os.makedirs(OUT, exist_ok=True)
-    tmp = os.path.join(HERE, code + ".tmp")
-    open(tmp, "wb").write(data)
+    try:
+        data, _ = make(nki, cfg.template, sound.path if snap else None)
+    except Unsupported:
+        raise
+    except UNREADABLE as e:
+        raise Unsupported("the preset could not be made: %s: %s" % (type(e).__name__, e))
+    os.makedirs(cfg.presets, exist_ok=True)
+    os.makedirs(cfg.work, exist_ok=True)
+    tmp = os.path.join(cfg.work, code + ".tmp")
+    with open(tmp, "wb") as f:
+        f.write(data)
     shutil.move(tmp, out)
     return out, code, False
 
 
 if __name__ == "__main__":
-    from make_preset import Unsupported, preset_for  # one copy of the module, shared with snaptool
     sys.stdout.reconfigure(encoding="utf-8")
     if len(sys.argv) != 2:
-        sys.exit('usage: python -B make_preset.py "<full path of an .nki or .nksn in the index>"')
+        sys.exit('usage: python make_preset.py "<full path of an .nki or .nksn in the index>"')
     t = time.time()
     try:
-        out, code, reused = preset_for(sys.argv[1])
-    except (Unsupported, ValueError, struct.error, IndexError, AssertionError, OSError) as e:
-        print("CAN'T:", e or type(e).__name__)
+        cfg = settings.read()
+        sound = index.sound(cfg.index, sys.argv[1])
+        if not sound:
+            raise Unsupported("not an .nki or .nksn in the index")
+        out, code, reused = preset_for(sound, cfg)
+    except (Unsupported, ValueError, OSError) as e:
+        print("CAN'T:", e)
         sys.exit(1)
     print("OK (%s, %.1f s)" % ("already there" if reused else "made", time.time() - t))
     print("preset:", out)
-    print("search:", code)
