@@ -41,7 +41,7 @@ Start-Sleep 3
 Start-Process "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
 Start-Sleep 5
 foreach ($f in $app, "$local\KontaktKompass", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\KontaktKompass.lnk") {
-    if (Test-Path $f) { Get-ChildItem $f -Recurse | Select-Object -First 20 FullName; throw "left behind: $f" }
+    if (Test-Path $f) { Get-ChildItem $f -Recurse | Select-Object -First 20 | ForEach-Object FullName; throw "left behind: $f" }
 }
 $c = Get-Content "$env:APPDATA\Claude\claude_desktop_config.json" -Raw | ConvertFrom-Json
 if ($c.mcpServers.'kontakt-library') { throw "still connected to Claude" }

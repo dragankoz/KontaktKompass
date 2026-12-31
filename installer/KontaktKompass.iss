@@ -42,6 +42,12 @@ Filename: "{win}\explorer.exe"; Parameters: """{app}\KontaktKompass.exe"""; Desc
 [UninstallRun]
 Filename: "{app}\KontaktKompass.exe"; Parameters: "cleanup"; Flags: runhidden; RunOnceId: "cleanup"
 
+; Python can leave compiled files beside its own.
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\python"
+Type: filesandordirs; Name: "{app}\loader"
+Type: dirifempty; Name: "{app}"
+
 [Messages]
 FinishedLabel=One step is left: KontaktKompass asks for your Kontakt folders and connects Claude. You can open it from the Start menu at any time.
 FinishedLabelNoIcons=One step is left: KontaktKompass asks for your Kontakt folders and connects Claude. You can open it from the Start menu at any time.
