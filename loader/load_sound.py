@@ -247,6 +247,7 @@ def by_preset(live, sound, title, cfg):
         if time.time() > end:
             raise Stop("Live's browser doesn't show the preset; is \"presets\" in settings.json a folder in Live's User Library?")
         time.sleep(1)
+    say("Live shows the preset")
     idle(live)
     track = live.request("tracks.create", {"type": "midi", "name": title}, 15)["index"]
     load_device(live, hits[0]["uri"], track)
