@@ -6,7 +6,7 @@
 </h1>
 
 Finds sounds in your Kontakt libraries from Claude. It is the Kontakt sibling of
-[SampleCompass](https://github.com/dragankoz/SampleCompass): one program builds an index, and an MCP server lets Claude
+[SampleKompass](https://github.com/dragankoz/SampleKompass): one program builds an index, and an MCP server lets Claude
 search it in plain words.
 
 Things you can ask:
@@ -61,11 +61,11 @@ and reads only what changed. Libraries on a drive that is offline keep their ent
 
 ## Listening to the previews
 
-Many libraries bring a short recording of each sound. SampleCompass's CLAP model can listen to them, so that Claude finds sounds
-by how they sound and not only by their names. It needs a SampleCompass that is set up on the same PC, with its CLAP text model:
+Many libraries bring a short recording of each sound. SampleKompass's CLAP model can listen to them, so that Claude finds sounds
+by how they sound and not only by their names. It needs a SampleKompass that is set up on the same PC, with its CLAP text model:
 
 ```powershell
-bin\publish\KontaktKompass.exe listen --analyzer C:\path\to\SampleCompass\analyzer --clap-model C:\path\to\SampleCompass\app\models\clap-text
+bin\publish\KontaktKompass.exe listen --analyzer C:\path\to\SampleKompass\analyzer --clap-model C:\path\to\SampleKompass\app\models\clap-text
 ```
 
 It can be stopped and continued. For new libraries, run `index` and then `listen`, without the paths. Sounds without a preview are
