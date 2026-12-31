@@ -117,8 +117,8 @@ started again, which puts the original back first.
 
 ### Limits
 
-- Way 2 has loaded two protected instruments and one snapshot. Two of these ran as a single command and took 26 and 37 seconds;
-  about 20 of those were probably because Live's audio had stopped. The settings matched where they were compared, but nobody has checked by ear yet.
+- Way 2 has loaded protected instruments and a protected snapshot. In the latest test, one took about 10 seconds, or 14 with the
+  final checks, and Live's sound stayed on. The settings matched where they were compared, but nobody has checked by ear yet.
 - One sound at a time, always on a new track. Don't add a Kontakt by hand while a sound is loading: it could open with that sound.
 - Multis (`.nkm`) can't be loaded, nor snapshots whose instrument is unknown. Instruments from old Kontakt versions may be refused.
 - A message in Kontakt, such as one about missing samples, probably stops the loading after two minutes.
