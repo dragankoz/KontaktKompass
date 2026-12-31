@@ -13,6 +13,8 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 | `Listen.cs`, `listen/listen.py` | `listen`: CLAP vectors of the previews, in `kontakt-previews.db` beside the index. Runs in SampleCompass's analyzer environment |
 | `Serve/Ears.cs`, `Serve/ClapText.cs` | Search by those vectors; `ClapText.cs` is SampleCompass's text encoder, and its model files are used from there |
 | `Serve/Store.cs` | Filters, search and ranking, similarity by tags. Opens the database per call, so `index` can replace it |
+| `Installed.cs`, `Guide.cs`, `ClaudeConfig.cs` | The installed copy: its folders and uninstall, the window with questions, the entry in the Claude app's settings |
+| `Loader.cs`, `Serve/LoadTool.cs` | Start `loader/` from an installed copy on Windows; the MCP tool `load_sound`, offered only when switched on |
 | `Serve/KontaktTools.cs`, `Serve/Server.cs` | The MCP tools, and the instructions Claude gets |
 | `loader/load_sound.py` | Loads a sound into Live through LiveBridge: by preset, or by the standalone Kontakt and its default multi |
 | `loader/make_preset.py`, `snaptool.py`, `snapmerge.py`, `snapparse.py` | A preset from an unprotected instrument or snapshot |
@@ -26,6 +28,17 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 - Registering the MCP server or changing other settings on the owner's PC needs their OK.
 - Encrypted instruments are left alone: never add a way around protection.
 - The loader must always put Kontakt's default multi back, and must not use a multi that lost the protection mark of its source.
+
+## Installers
+
+- Modelled on SampleKompass. `installer/build.ps1` + `KontaktKompass.iss` (Windows), `installer/build-mac.sh` (one package for Apple Silicon and
+  Intel). `.github/workflows/installers.yml` builds and tests both; the files are its artifacts. Raise `<Version>` in the project file.
+- An installed copy is recognized by `installed.txt` next to the program. Its index and settings are in the user's own folder (`Installed.Data`), not
+  beside the program. On a Mac the program is in `program` inside that folder.
+- Never change `AppId` in `KontaktKompass.iss` or the package identifiers. Ask the owner before publishing a release.
+- The Windows installer runs `stop` before an update, because Claude keeps the exe open, and `cleanup` when uninstalling. `cleanup` never deletes
+  the backup of Kontakt's default multi while a swap is unfinished.
+- `tests/installed_test.py` tests an installed copy, loading included, with stand-ins for Kontakt and LiveBridge.
 
 ## Good to know
 

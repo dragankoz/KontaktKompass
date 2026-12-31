@@ -83,7 +83,7 @@ def stops(f, text):
         raise AssertionError("did not stop: " + text)
 
 
-tmp = Path(tempfile.mkdtemp(prefix="kontakt kömpass "))
+tmp = Path(tempfile.mkdtemp(prefix="kontakt kömpass ")).resolve()
 try:
     # Settings: the usual places, and a portable Kontakt.
     exe = tmp / "portable" / "Kontakt 8" / "x64" / "Kontakt 8.exe"

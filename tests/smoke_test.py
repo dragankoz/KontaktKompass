@@ -112,7 +112,7 @@ class Server:
         return [s["name"] for s in self("search_sounds", **args)["results"]]
 
 
-tmp = Path(tempfile.mkdtemp(prefix="kontakt kömpass "))
+tmp = Path(tempfile.mkdtemp(prefix="kontakt kömpass ")).resolve()
 try:
     a, b, db = tmp / "one" / "kontakt", tmp / "two" / "kontakt", tmp / "kontakt-kompass.db"
     keys = a / "Test Keys"

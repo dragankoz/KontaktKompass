@@ -36,7 +36,22 @@ It covers instruments (`.nki`), snapshots (`.nksn`) and multis (`.nkm`). Your Ko
 The app only finds sounds. How Claude can also load them into Ableton Live is described under
 [Loading a sound into Live](#loading-a-sound-into-live-experimental).
 
-## Quick start (Windows)
+## Install
+
+With the installer for Windows (10 or later, 64-bit) or Mac (macOS 14 or later, Apple Silicon or Intel). It needs no administrator
+rights and nothing else installed. Then open **KontaktKompass** from the Start menu, or on a Mac from the Applications folder in
+your home folder. It asks which folders hold your Kontakt libraries, builds the index and connects the Claude app. Open it again to
+refresh the index, add or remove folders, or, on Windows, switch on [loading into Live](#loading-a-sound-into-live-experimental).
+
+The installers are not signed yet, so the first start gets a warning. Windows: *More info*, then *Run anyway*. Mac: try to open the
+package once, then allow it in *System Settings > Privacy & Security > Open Anyway*.
+
+To remove it: in Windows' settings under *Apps*, or on a Mac with *Uninstall* in its menu. That also removes the index, the settings and
+the connection to the Claude app, never your libraries. An update keeps the index.
+
+To build the installers yourself: `installer/build.ps1` on Windows, `installer/build-mac.sh` on a Mac.
+
+## From source (Windows)
 
 Needs the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0). Each library must be a folder directly inside
 the folder given as `--root`. In PowerShell:
@@ -62,7 +77,8 @@ and reads only what changed. Libraries on a drive that is offline keep their ent
 ## Listening to the previews
 
 Many libraries bring a short recording of each sound. SampleKompass's CLAP model can listen to them, so that Claude finds sounds
-by how they sound and not only by their names. It needs a SampleKompass that is set up on the same PC, with its CLAP text model:
+by how they sound and not only by their names. It needs a SampleKompass that is set up on the same
+computer, with its CLAP text model. The installed program finds it by itself: choose *Search by sound* in its menu. From source:
 
 ```powershell
 bin\publish\KontaktKompass.exe listen --analyzer C:\path\to\SampleKompass\analyzer --clap-model C:\path\to\SampleKompass\app\models\clap-text
@@ -74,6 +90,9 @@ still found by name and tags.
 ## Loading a sound into Live (experimental)
 
 The Python scripts in [`loader/`](loader) do this. They have been used on one PC only, so expect to have to adjust something.
+
+The Windows installer brings them with a Python of its own. Switch them on in the program's menu; then Claude has a tool `load_sound`.
+Their settings are in `%LOCALAPPDATA%\KontaktKompass\loader\settings.json`. From source:
 
 ```
 python loader\load_sound.py "<full path of an .nki or .nksn, as KontaktKompass shows it>"
