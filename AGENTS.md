@@ -32,7 +32,8 @@ C# / .NET 11 program: `index` builds `kontakt-kompass.db` (SQLite, next to the e
 ## Installers
 
 - Modelled on SampleKompass. `installer/build.ps1` + `KontaktKompass.iss` (Windows), `installer/build-mac.sh` (one package for Apple Silicon and
-  Intel). `.github/workflows/installers.yml` builds and tests both; the files are its artifacts. Raise `<Version>` in the project file.
+  Intel). `.github/workflows/installers.yml` builds and tests both; the files are its artifacts. Raise `<Version>` in the project file. Pushing the tag
+  `v<version>` publishes both as a pre-release, with `installer/release-notes.md`.
 - An installed copy is recognized by `installed.txt` next to the program. Its index and settings are in the user's own folder (`Installed.Data`), not
   beside the program. On a Mac the program is in `program` inside that folder.
 - Never change `AppId` in `KontaktKompass.iss` or the package identifiers. Ask the owner before publishing a release.

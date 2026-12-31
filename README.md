@@ -38,7 +38,8 @@ The app only finds sounds. How Claude can also load them into Ableton Live is de
 
 ## Install
 
-With the installer for Windows (10 or later, 64-bit) or Mac (macOS 14 or later, Apple Silicon or Intel). It needs no administrator
+Download the installer for Windows (10 or later, 64-bit) or Mac (macOS 14 or later, Apple Silicon or Intel) from the
+[releases](https://github.com/dragankoz/KontaktKompass/releases). They are test versions so far. The installer needs no administrator
 rights and nothing else installed. Then open **KontaktKompass** from the Start menu, or on a Mac from the Applications folder in
 your home folder. It asks which folders hold your Kontakt libraries, builds the index and connects the Claude app. Open it again to
 refresh the index, add or remove folders, or, on Windows, switch on [loading into Live](#loading-a-sound-into-live-experimental).

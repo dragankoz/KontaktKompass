@@ -1,9 +1,12 @@
 # Builds the Windows and Mac installers and tries them: install, guided window, index, search, connection to Claude, update and
 # uninstall. Loading into Live is tried with stand-ins for Kontakt and LiveBridge. Never put real sounds or NI files in here.
 name: Installers
+# A tag such as v0.2.0 also publishes both installers as a test version (pre-release) on GitHub, after all tests have passed.
 on:
   workflow_dispatch:
   push:
+    tags: ["v*"]
+    branches: ["**"]
     paths: ["*.cs", "*.csproj", "Serve/**", "listen/**", "loader/**", "installer/**", "tests/**", ".github/workflows/installers.yml"]
 permissions:
   contents: read
@@ -156,3 +159,25 @@ jobs:
           if grep kontakt-library "$CLAUDE/claude_desktop_config.json"; then exit 1; fi
           grep '"other"' "$CLAUDE/claude_desktop_config.json"
           pkill sleep || true
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: setup
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' KontaktKompass.csproj)
+          test "v$version" = "$GITHUB_REF_NAME"
+          (cd setup; ls -l; sha256sum *)
+          gh release create "$GITHUB_REF_NAME" setup/* --verify-tag --prerelease --title "KontaktKompass $version (test version)" --notes-file installer/release-notes.md
