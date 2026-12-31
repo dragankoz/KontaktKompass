@@ -18,6 +18,8 @@ internal static class Guide
         try
         {
             Console.Title = title;
+            // Windows' own setting would turn letters outside its old code page into "?", so that such a folder is not found.
+            if (OperatingSystem.IsWindows()) Console.InputEncoding = Console.IsInputRedirected ? new System.Text.UTF8Encoding(false) : System.Text.Encoding.Unicode;
             Console.WriteLine($"{title}\n{new string('=', title.Length)}");
             if (Indexer.Summary(Db) is null) Try(FirstStart);
             while (true)
