@@ -244,6 +244,11 @@ try:
     assert "36 sounds in 7 libraries (0 files read, 0 removed" in run("index", "--db", db)
     assert "New Flute" in run("search", "flute", "--db", db)
     run("index", "--root", tmp / "nowhere", "--db", tmp / "other.db", code=1)
+    assert "overlaps" in run("index", "--root", a / "Test Keys", "--db", db, code=1) and "overlaps" in run("index", "--root", tmp / "one", "--db", db, code=1)
+    assert "not in the index" in run("index", "--remove", tmp / "one", "--db", db, code=1)
+    assert " sounds in 5 libraries (0 files read" in (out := run("index", "--remove", a, "--db", db)), out
+    assert s.names(text="harpsichord") == [] and s("list_libraries")["total"] == 5
+    assert "empty now" in run("index", "--remove", b, "--db", db) and not db.exists()
     s.p.stdin.close()
     s.p.wait(10)
     print("all checks passed")

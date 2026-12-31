@@ -39,7 +39,19 @@ internal static partial class Indexer
         var clock = Stopwatch.StartNew();
         var (oldRoots, oldLibraries, oldSounds) = ReadOld(o.DbPath);
         // Roots given now are added to the ones indexed before, so a plain 'index' refreshes everything.
-        var roots = oldRoots.Concat(o.Roots).Distinct(Paths).ToList();
+        if (o.Removed.Except(oldRoots, Paths).FirstOrDefault() is { } unknown) throw new ArgumentException($"{unknown} is not in the index");
+        var roots = oldRoots.Except(o.Removed, Paths).ToList();
+        foreach (var root in o.Roots.Except(roots, Paths))
+        {
+            if (Overlap(root, roots) is { } other) throw new ArgumentException($"{root} overlaps with {other}, which is already in the index");
+            roots.Add(root);
+        }
+        if (roots.Count == 0 && o.Removed.Count > 0)
+        {
+            File.Delete(o.DbPath);
+            Console.WriteLine("The index is empty now");
+            return 0;
+        }
         if (roots.Count == 0) throw new ArgumentException("say where your libraries are: --root PATH");
 
         var libraries = new List<LibraryInfo>();
@@ -92,6 +104,28 @@ internal static partial class Indexer
             """);
         if (File.Exists(Listen.DbFor(o.DbPath)) && read > 0) Console.WriteLine("Run 'listen' too, for the previews of new sounds");
         return failed > 0 || offline > 0 ? 2 : 0;
+    }
+
+    /// <summary>The root that contains this one, or is in it.</summary>
+    public static string? Overlap(string root, IEnumerable<string> roots)
+    {
+        static string Slash(string p) => Path.EndsInDirectorySeparator(p) ? p : p + Path.DirectorySeparatorChar;
+        var how = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        return roots.FirstOrDefault(r => Slash(root).StartsWith(Slash(r), how) || Slash(r).StartsWith(Slash(root), how));
+    }
+
+    /// <summary>For the guided window; null without a usable index.</summary>
+    public static (List<string> roots, long sounds, string built)? Summary(string path)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var db = Serve.Store.OpenFile(path);
+            object? One(string sql) { using var c = Serve.Store.Command(db, sql, []); return c.ExecuteScalar(); }
+            return (JsonSerializer.Deserialize<List<string>>((string)One("select value from info where key = 'roots'")!)!,
+                (long)One("select count(*) from sounds")!, (string)One("select value from info where key = 'built'")!);
+        }
+        catch (SqliteException) { return null; }
     }
 
     static StringComparer Paths => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -161,6 +195,7 @@ internal static partial class Indexer
     static void Write(string path, List<string> roots, List<LibraryInfo> libraries, List<SoundFile> sounds)
     {
         var temp = path + ".new";
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.Delete(temp);
         using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp, Pooling = false }.ToString()))
         {

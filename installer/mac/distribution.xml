@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>KontaktKompass {VERSION}</title>
+    <background file="background-light.png" alignment="bottomleft" scaling="none"/>
+    <background-darkAqua file="background-dark.png" alignment="bottomleft" scaling="none"/>
+    <conclusion file="conclusion.txt" mime-type="text/plain"/>
+    <!-- Only for the current user, in the home folder: no administrator password. -->
+    <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <installation-check script="supported()"/>
+    <script><![CDATA[
+        function apple() { return system.sysctl('hw.optional.arm64') == 1; }
+        function supported() {
+            if (system.compareVersions(system.version.ProductVersion, '14.0') >= 0) return true;
+            my.result.type = 'Fatal';
+            my.result.title = 'This version of macOS is too old';
+            my.result.message = 'KontaktKompass needs macOS 14 or later.';
+            return false;
+        }
+    ]]></script>
+    <choices-outline>
+        <line choice="arm64"/>
+        <line choice="x64"/>
+        <line choice="app"/>
+    </choices-outline>
+    <!-- The program for this Mac's processor, and the app that opens it. -->
+    <choice id="arm64" title="KontaktKompass (Apple Silicon)" start_selected="apple()" start_enabled="apple()">
+        <pkg-ref id="io.github.dragankoz.kontaktkompass.program.arm64"/>
+    </choice>
+    <choice id="x64" title="KontaktKompass (Intel)" start_selected="!apple()" start_enabled="!apple()">
+        <pkg-ref id="io.github.dragankoz.kontaktkompass.program.x64"/>
+    </choice>
+    <choice id="app" title="KontaktKompass app">
+        <pkg-ref id="io.github.dragankoz.kontaktkompass.app"/>
+    </choice>
+    <pkg-ref id="io.github.dragankoz.kontaktkompass.program.arm64" version="{VERSION}">program-arm64.pkg</pkg-ref>
+    <pkg-ref id="io.github.dragankoz.kontaktkompass.program.x64" version="{VERSION}">program-x64.pkg</pkg-ref>
+    <pkg-ref id="io.github.dragankoz.kontaktkompass.app" version="{VERSION}">app.pkg</pkg-ref>
+</installer-gui-script>

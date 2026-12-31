@@ -8,7 +8,7 @@ namespace KontaktKompass.Serve;
 /// <summary>What 'listen' heard in the previews: one vector per preview, compared with each other or with a description.</summary>
 internal sealed class Ears(Store store)
 {
-    const string NotYet = "the previews have not been listened to yet (run: KontaktKompass listen)";
+    static readonly string NotYet = $"the previews have not been listened to yet ({Installed.How("listen")})";
 
     sealed record Heard(string Stamp, Dictionary<string, int> Index, float[] Data, int Dim, string? ModelDir, float[]? Probe, string? ProbeText);
 
@@ -55,7 +55,7 @@ internal sealed class Ears(Store store)
 
     float[] Embed(Heard h, string text)
     {
-        var dir = h.ModelDir ?? throw new McpException("searching by description needs the CLAP text model (run: KontaktKompass listen --clap-model PATH)");
+        var dir = h.ModelDir ?? throw new McpException("searching by description needs the CLAP text model of SampleKompass (run: KontaktKompass listen --clap-model PATH)");
         lock (_lock)
         {
             if (_clapDir != dir)

@@ -2,7 +2,7 @@
 
     python tests/loader_test.py
 """
-import json, os, shutil, sqlite3, struct, sys, tempfile
+import json, os, shutil, sqlite3, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -185,6 +185,18 @@ try:
     Path(ls.Paths.original).write_bytes(b"damaged")
     stops(ls.restore, "damaged")
     assert default.read_bytes() == sound
+
+    # What the installed program calls.
+    interrupted()
+    if os.name == "nt":
+        given = tmp / "given.json"
+        given.write_text(json.dumps(dict(default_multi=cfg.default_multi, work=cfg.work, kontakt=str(tmp / "Kontakt 8.exe"), livebridge=str(tmp / "nowhere"))))
+        call = lambda what: subprocess.run([sys.executable, ls.__file__, "--settings", str(given), what], capture_output=True, encoding="utf-8")
+        r = call("--restore")
+        assert r.returncode == 0 and "was put back" in r.stdout and clean(), (r.stdout, r.stderr)
+        assert "nothing to put back" in call("--restore").stdout
+        r = call("--check")
+        assert r.returncode == 1 and "MISSING  Kontakt 8" in r.stdout and "ok       Kontakt's default multi" in r.stdout and "MISSING  LiveBridge" in r.stdout, r.stdout + r.stderr
     print("all checks passed")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

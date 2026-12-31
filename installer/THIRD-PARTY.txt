@@ -1,0 +1,10 @@
+KontaktKompass: https://github.com/dragankoz/KontaktKompass/tree/{COMMIT}
+
+Included in the installer
+- .NET 11 runtime and libraries, Microsoft.Data.Sqlite, ONNX Runtime (Microsoft): MIT. https://github.com/dotnet, https://github.com/microsoft/onnxruntime
+- Model Context Protocol C# SDK: Apache-2.0. https://github.com/modelcontextprotocol/csharp-sdk
+- SQLitePCLRaw: Apache-2.0. SQLite: public domain.
+- Only on Windows: Python (python\LICENSE.txt), and Microsoft's Visual C++ runtime (msvcp140*.dll, vcruntime140*.dll, concrt140.dll),
+  redistributed under the Visual Studio licence terms.
+
+Kontakt and Native Instruments are trademarks of Native Instruments GmbH, which has nothing to do with this program.

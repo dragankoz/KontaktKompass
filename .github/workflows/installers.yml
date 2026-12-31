@@ -1,0 +1,158 @@
+# Builds the Windows and Mac installers and tries them: install, guided window, index, search, connection to Claude, update and
+# uninstall. Loading into Live is tried with stand-ins for Kontakt and LiveBridge. Never put real sounds or NI files in here.
+name: Installers
+on:
+  workflow_dispatch:
+  push:
+    paths: ["*.cs", "*.csproj", "Serve/**", "listen/**", "loader/**", "installer/**", "tests/**", ".github/workflows/installers.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Inno Setup
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build
+        shell: powershell
+        run: installer\build.ps1
+      - name: Tests of the program and the loader
+        shell: powershell
+        run: |
+          Copy-Item installer\payload C:\plain -Recurse; Remove-Item C:\plain\installed.txt
+          & C:\plain\python\python.exe tests\smoke_test.py C:\plain\KontaktKompass.exe
+          if ($LASTEXITCODE) { throw "smoke test" }
+          & C:\plain\python\python.exe tests\loader_test.py
+          if ($LASTEXITCODE) { throw "loader test" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KontaktKompass-Windows
+          path: installer/output/*.exe
+          compression-level: 0
+          if-no-files-found: error
+
+  windows:
+    # As an ordinary user, on a machine without the Visual C++ runtime
+    needs: build-windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: KontaktKompass-Windows
+          path: setup
+      - name: Take away the Visual C++ runtime
+        run: |
+          $redist = @(Get-ItemProperty HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* |
+            Where-Object { $_.DisplayName -match 'Visual C\+\+.*Redistributable' -and $_.QuietUninstallString })
+          $redist | ForEach-Object { $_.DisplayName; cmd /c "$($_.QuietUninstallString)" }
+          foreach ($f in Get-ChildItem C:\Windows\System32\* -Include msvcp140*.dll, vcruntime140*.dll, concrt140.dll -Exclude *_clr0400.dll) {  # those belong to Windows
+            takeown /f $f.FullName | Out-Null; icacls $f.FullName /grant "*S-1-5-32-544:F" | Out-Null
+            Rename-Item $f.FullName "$($f.Name).away"
+          }
+      - name: Install, use, update and uninstall as an ordinary user
+        run: |
+          $name = "tester"; $plain = "Aa1!" + [guid]::NewGuid().ToString("N")
+          $password = ConvertTo-SecureString $plain -AsPlainText -Force
+          New-LocalUser $name -Password $password | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member $name
+          New-Item -ItemType Directory C:\work | Out-Null
+          icacls C:\work /grant "${name}:(OI)(CI)M" | Out-Null
+          $exe = Get-ChildItem setup\*.exe
+          "installer: {0:N0} MB" -f ($exe.Length / 1MB)
+          Copy-Item $exe.FullName C:\work\setup.exe
+          Copy-Item installer\test-as-user.ps1, tests\installed_test.py C:\work
+          Add-Type -TypeDefinition (Get-Content tests\fake_kontakt.cs -Raw) -OutputAssembly "C:\work\Kontakt 8.exe" -OutputType ConsoleApplication
+          $p = Start-Process powershell "-NoProfile -ExecutionPolicy Bypass -File C:\work\test-as-user.ps1" -Credential (New-Object PSCredential $name, $password) `
+            -LoadUserProfile -WorkingDirectory C:\work -PassThru -Wait -RedirectStandardOutput C:\work\out.txt -RedirectStandardError C:\work\err.txt
+          Get-Content C:\work\out.txt, C:\work\err.txt -Encoding utf8
+          if (-not (Test-Path C:\work\passed.txt)) { throw "failed, exit code $($p.ExitCode)" }
+
+  build-mac:
+    # GitHub is often short of Apple Silicon Macs, and building doesn't need one.
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Build
+        run: installer/build-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KontaktKompass-Mac
+          path: installer/output/*.pkg
+          compression-level: 0
+          if-no-files-found: error
+
+  mac:
+    needs: build-mac
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: KontaktKompass-Mac
+          path: setup
+      - name: Install
+        run: |
+          sw_vers; uname -m
+          sudo rm -rf "$HOME/.dotnet" /usr/local/share/dotnet   # the package must bring its own
+          DATA="$HOME/Library/Application Support/KontaktKompass"
+          { echo "DATA=$DATA"; echo "APP=$HOME/Applications/KontaktKompass.app"; echo "CLAUDE=$HOME/Library/Application Support/Claude"; } >> "$GITHUB_ENV"
+          modes() { stat -f '%Sp %Su %N' "$HOME/Library" "$HOME/Library/Application Support"; }
+          modes > before.txt
+          pkg=$(ls setup/*.pkg); ls -l "$pkg"
+          xattr -w com.apple.quarantine "0083;00000000;Safari;" "$pkg"   # as if downloaded with a browser
+          installer -pkg "$pkg" -target CurrentUserHomeDirectory
+          modes | diff before.txt -
+          file "$DATA/program/KontaktKompass"; du -sh "$DATA"
+          file "$DATA/program/KontaktKompass" | grep -q "$(uname -m)"
+          test "$(find "$DATA" "$HOME/Applications/KontaktKompass.app" ! -user "$(id -un)" | wc -l)" -eq 0
+          if xattr -r "$DATA" "$HOME/Applications/KontaktKompass.app" | grep quarantine; then exit 1; fi
+          codesign --verify --strict "$HOME/Applications/KontaktKompass.app"
+      - name: Guided window, index, search, connection to Claude
+        run: python3 tests/installed_test.py "$DATA/program/KontaktKompass" "$CLAUDE"
+      - name: The app opens the program in Terminal
+        run: |
+          open "$APP"
+          for i in $(seq 30); do pgrep -f "program/KontaktKompass" > /dev/null && break; sleep 1; done
+          pgrep -fl "program/KontaktKompass"
+          pkill -f "program/KontaktKompass"
+      - name: Install again over it, while Claude has it running
+        run: |
+          sleep 600 | "$DATA/program/KontaktKompass" serve & sleep 3
+          installer -pkg setup/*.pkg -target CurrentUserHomeDirectory
+          test -f "$DATA/kontakt-kompass.db"
+          "$DATA/program/KontaktKompass" search piano | tee found.txt; grep -q Piano found.txt
+          pkill sleep || true
+      - name: Uninstall
+        run: |
+          sleep 600 | "$DATA/program/KontaktKompass" serve & sleep 3
+          printf '%s\n' 7 y | "$DATA/program/KontaktKompass"
+          sleep 1
+          if pgrep -fl "program/KontaktKompass"; then echo "still running"; exit 1; fi
+          test ! -e "$DATA"; test ! -e "$APP"; test -d "$HOME/Applications"
+          if pkgutil --volume "$HOME" --pkgs | grep kontaktkompass; then exit 1; fi
+          if grep kontakt-library "$CLAUDE/claude_desktop_config.json"; then exit 1; fi
+          grep '"other"' "$CLAUDE/claude_desktop_config.json"
+          pkill sleep || true

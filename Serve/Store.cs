@@ -51,7 +51,7 @@ internal sealed class Store(string path)
 {
     public string DbPath => path;
 
-    public SqliteConnection Open() => File.Exists(path) ? OpenFile(path) : throw new McpException($"no index yet: {path} (build it with: KontaktKompass index --root PATH)");
+    public SqliteConnection Open() => File.Exists(path) ? OpenFile(path) : throw new McpException($"no index yet: {path} ({Installed.How("index --root PATH")})");
 
     public static SqliteConnection OpenFile(string file)
     {

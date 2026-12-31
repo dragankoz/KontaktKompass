@@ -5,7 +5,8 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
+    <ApplicationIcon>installer\icon.ico</ApplicationIcon>
     <RootNamespace>KontaktKompass</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SelfContained>false</SelfContained>
@@ -20,6 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="tests\**" />
     <None Include="listen\listen.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

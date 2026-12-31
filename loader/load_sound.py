@@ -1,6 +1,10 @@
 r"""Load a Kontakt sound into the open Live set, on a new MIDI track, without the screen.
 
   python load_sound.py "<full path of an .nki or .nksn, as in the index>" [--route auto|preset|scripted]
+  python load_sound.py --check      says what is missing, and loads nothing
+  python load_sound.py --restore    puts Kontakt's default multi back after an interrupted load
+
+All of them take --settings PATH, if settings.json is not beside this file.
 
 preset   : a readable sound becomes a .vstpreset that Live loads (make_preset.py)
 scripted : the standalone Kontakt 8 opens the sound itself and saves a multi (settings only, still protected); the multi is
@@ -290,15 +294,49 @@ def by_script(live, path, nki, title):
             os.remove(multi)
 
 
+def check(cfg):
+    """what loading needs, one line each; True if nothing is missing"""
+    good = True
+
+    def line(ok, what, help):
+        nonlocal good
+        good = good and ok
+        print(("  ok       " if ok else "  MISSING  ") + what + ("" if ok else ": " + help), flush=True)
+    line(os.path.basename(cfg.kontakt).lower() == "kontakt 8.exe" and os.path.exists(cfg.kontakt), "Kontakt 8, standalone", "not at " + cfg.kontakt)
+    line(os.path.exists(cfg.default_multi), "Kontakt's default multi", "open the standalone Kontakt 8 and save a default multi; expected at " + cfg.default_multi)
+    try:
+        live = bridge(cfg)
+        line(True, "LiveBridge's files", "")
+    except Stop as e:
+        line(False, "LiveBridge's files", str(e))
+        return False
+    try:
+        live.request("record.status", {}, 10)
+        line(True, "Ableton Live answers through LiveBridge", "")
+    except Exception as e:  # LiveBridge's own errors
+        line(False, "Ableton Live answers through LiveBridge", "is Live open, with LiveBridge on? (%s)" % e)
+    print("  can't be checked here: Developer Options and the audio driver of the standalone Kontakt 8")
+    return good
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     a = sys.argv[1:]
-    route = "auto"
+    route, where = "auto", {}
+    if "--settings" in a[:-1]:
+        i = a.index("--settings"); where["path"] = a[i + 1]; del a[i:i + 2]
+    if a == ["--check"]:
+        sys.exit(0 if check(settings.read(**where)) else 1)
+    if a == ["--restore"]:
+        use(settings.read(**where))
+        held = lock()
+        say("the default multi was put back" if restore() else "nothing to put back")
+        return held.close()
     if "--route" in a:
         i = a.index("--route"); route = a[i + 1]; del a[i:i + 2]
     if len(a) != 1 or route not in ("auto", "preset", "scripted"):
         sys.exit(__doc__)
-    cfg = settings.read()
+    cfg = settings.read(**where)
     use(cfg)
     held = lock()
     if restore():

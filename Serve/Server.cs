@@ -35,8 +35,16 @@ internal static class Server
         has just the names that match. Tell the user which of them to look for after loading the instrument.
 
         'file' is the full path. To use a snapshot, its 'instrument' must be loaded in Kontakt first, and then the snapshot is
-        chosen in Kontakt's snapshot menu. This server only searches; it can't load anything itself.
+        chosen in Kontakt's snapshot menu.
         """;
+
+    const string OnlySearch = "\n\nThis server only searches; it can't load anything itself.";
+    const string CanLoad = "\n\n"+"""
+        - load_sound: puts an instrument or snapshot on a new MIDI track in the Ableton Live set that is open, in Kontakt 8. Use it
+          only when the user asks for a sound in Live, one sound at a time. Tell them first not to press play in Live until it is there.
+          It takes 10 to 40 seconds. A snapshot's instrument is loaded with it. It can't load multis.
+        """;
+
 
     public static int Run(Options o)
     {
@@ -45,14 +53,15 @@ internal static class Server
         builder.Logging.AddConsole(c => c.LogToStandardErrorThreshold = LogLevel.Trace).SetMinimumLevel(LogLevel.Warning);
         builder.Services.AddSingleton(new Store(o.DbPath));
         builder.Services.AddSingleton<Ears>();
-        builder.Services
+        var mcp = builder.Services
             .AddMcpServer(s =>
             {
                 s.ServerInfo = new Implementation { Name = "kontakt-library", Version = Program.Version };
-                s.ServerInstructions = Instructions;
+                s.ServerInstructions = Instructions + (Loader.On ? CanLoad : OnlySearch);
             })
             .WithStdioServerTransport()
             .WithTools<KontaktTools>();
+        if (Loader.On) mcp.WithTools<LoadTool>();
         builder.Build().Run();
         return 0;
     }

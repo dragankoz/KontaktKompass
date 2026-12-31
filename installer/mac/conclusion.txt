@@ -1,0 +1,5 @@
+KontaktKompass is installed. One step is left: start it to finish the setup.
+
+Press Command-Space, type KontaktKompass and press Return. A Terminal window opens. It asks which folders hold your Kontakt libraries, builds the index and connects Claude.
+
+KontaktKompass is in the Applications folder of your home folder. To remove it again, start it and choose Uninstall. Moving the app to the Trash leaves the program behind.
