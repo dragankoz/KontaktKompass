@@ -50,13 +50,17 @@ def template(program):
 class Live:
     """answers like LiveBridge; what Kontakt's default multi was when the plug-in was made is kept in 'opened'"""
     def __init__(self, fail=None, playing=False):
-        self.fail, self.playing, self.opened, self.tracks = fail, playing, None, 0
+        self.fail, self.playing, self.opened, self.tracks, self.searches = fail, playing, None, 0, 0
 
     def request(self, cmd, args, timeout):
         if cmd == "record.status":
             return dict(is_playing=self.playing, record_mode=False, session_record=False)
         if cmd == "system.dialog":
             return dict(open=False)
+        if cmd == "browser.search":                           # a new preset shows up only after a while
+            self.searches += 1
+            assert args["refresh"] and self.tracks == 0
+            return dict(results=[dict(name="Sound KG1.vstpreset", uri="x")] if self.searches == 3 else [])
         if cmd == "tracks.create":
             self.tracks += 1
             return dict(index=self.tracks)
@@ -162,6 +166,10 @@ try:
     ls.export = kontakt(sound)
     ls.by_script(Live(lambda: default.write_bytes(b"new default")), str(p), str(p), "P")     # the user saves a new default meanwhile
     assert default.read_bytes() == b"new default" and not os.path.exists(ls.Paths.pending)
+
+    ls.preset_for, ls.time.sleep = lambda sound, cfg: (os.path.join("x", "Sound KG1.vstpreset"), "KG1", False), lambda s: None
+    live = Live()
+    assert ls.by_preset(live, None, "Sound", cfg) == 1 and live.searches == 3
 
     # An interrupted run is put right by the next one, but never from a damaged backup.
     def interrupted():

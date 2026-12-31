@@ -238,10 +238,15 @@ def load_device(live, uri, track):
 def by_preset(live, sound, title, cfg):
     out, code, _ = preset_for(sound, cfg)
     say("preset:", os.path.basename(out))
-    r = live.request("browser.search", {"query": code, "root": "user_library", "refresh": True, "max_seconds": 40}, 60)
-    hits = [x for x in r["results"] if x["name"] == os.path.basename(out)]
-    if len(hits) != 1:
-        raise Stop("Live's browser doesn't show the preset yet")
+    end = time.time() + 30  # Live needs a few seconds to notice a new file
+    while True:
+        r = live.request("browser.search", {"query": code, "root": "user_library", "refresh": True, "max_seconds": 40}, 60)
+        hits = [x for x in r["results"] if x["name"] == os.path.basename(out)]
+        if len(hits) == 1:
+            break
+        if time.time() > end:
+            raise Stop("Live's browser doesn't show the preset; is \"presets\" in settings.json a folder in Live's User Library?")
+        time.sleep(1)
     idle(live)
     track = live.request("tracks.create", {"type": "midi", "name": title}, 15)["index"]
     load_device(live, hits[0]["uri"], track)
