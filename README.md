@@ -148,6 +148,8 @@ Without `template` and `presets`, everything is loaded in way 2. To choose the w
   and Live's sound stayed on, with two different ASIO drivers. One was also checked by ear and sounded right.
 - Way 1 took about 12 seconds with a new preset, most of it waiting until Live noticed the file. Not checked by ear yet.
 - One sound at a time, always on a new track. Don't add a Kontakt by hand while a sound is loading: it could open with that sound.
+- Only Kontakt 8 is supported. Way 1 has worked in Kontakt 7 and 6 in a trial, but these scripts don't offer it. Way 2 needs
+  Kontakt's Lua scripting, which Kontakt 6 and older don't have; it is untested in Kontakt 7.
 - Multis (`.nkm`) can't be loaded, nor snapshots whose instrument is unknown.
 - A message in Kontakt, such as one about missing samples, probably stops the loading after two minutes.
 
