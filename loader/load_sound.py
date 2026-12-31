@@ -170,6 +170,8 @@ def lua(s):
 
 def export(nki, snap, multi):
     """the standalone Kontakt loads the sound and saves a multi; only the process started here is closed"""
+    if os.path.basename(Paths.kontakt).lower() != "kontakt 8.exe":  # Kontakt 7's plug-in crashed Live when it opened such a multi
+        raise Stop("this works only with Kontakt 8, not with " + Paths.kontakt)
     if not os.path.exists(Paths.kontakt):
         raise Stop('Kontakt 8 is not at %s; set "kontakt" in settings.json' % Paths.kontakt)
     if not os.path.exists(Paths.default):
