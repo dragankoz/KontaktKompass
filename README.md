@@ -145,7 +145,7 @@ Without `template` and `presets`, everything is loaded in way 2. To choose the w
 ### Limits
 
 - Way 2 has loaded protected instruments and a protected snapshot. In the latest tests they took about 10 seconds,
-  and Live's sound stayed on. One was also checked by ear and sounded right.
+  and Live's sound stayed on, with two different ASIO drivers. One was also checked by ear and sounded right.
 - Way 1 took about 12 seconds with a new preset, most of it waiting until Live noticed the file. Not checked by ear yet.
 - One sound at a time, always on a new track. Don't add a Kontakt by hand while a sound is loading: it could open with that sound.
 - Multis (`.nkm`) can't be loaded, nor snapshots whose instrument is unknown.
