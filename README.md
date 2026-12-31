@@ -1,4 +1,9 @@
-# KontaktKompass
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg">
+    <img alt="KontaktKompass" src="docs/logo/logo-light.svg" width="480">
+  </picture>
+</h1>
 
 Finds sounds in your Kontakt libraries from Claude. It is the Kontakt sibling of
 [SampleCompass](https://github.com/dragankoz/SampleCompass): one program builds an index, and an MCP server lets Claude
