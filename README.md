@@ -28,7 +28,8 @@ It covers instruments (`.nki`), snapshots (`.nksn`) and multis (`.nkm`). Your Ko
 | `instrument` | the instrument a snapshot belongs to |
 | `preview` | the short `.ogg` recording that many libraries bring for each sound |
 
-It can't load sounds into Kontakt.
+The app only finds sounds. How Claude can also load them into Ableton Live is described under
+[Loading a sound into Live](#loading-a-sound-into-live-experimental).
 
 ## Quick start (Windows)
 
@@ -64,6 +65,63 @@ bin\publish\KontaktKompass.exe listen --analyzer C:\path\to\SampleCompass\analyz
 
 It can be stopped and continued. For new libraries, run `index` and then `listen`, without the paths. Sounds without a preview are
 still found by name and tags.
+
+## Loading a sound into Live (experimental)
+
+**This part is not in this repository yet.** It is a set of separate scripts, tried on one PC only. This section describes how they
+work.
+
+The problem: Claude controls Ableton Live through [LiveBridge](https://github.com/valentijnh/livebridge-ableton-mcp), which can put
+Kontakt 8 on a track, but can't tell it to open a certain instrument (`.nki`) or snapshot (`.nksn`). There are two ways around that.
+Both start with the path that KontaktKompass found, need no clicks, and end with the sound in a new Kontakt on a new MIDI track.
+
+### Way 1: make a preset
+
+For instruments that are not protected. A script puts the instrument's settings and its list of samples, with full paths, into a
+copy of a Kontakt 8 preset (`.vstpreset`) that was saved once by hand. For a snapshot, it first merges in the snapshot's settings.
+The preset goes to Live's User Library, where LiveBridge finds and loads it by name.
+
+### Way 2: let Kontakt open the sound itself
+
+For everything that way 1 can't read, such as protected instruments. Kontakt 8 can run Lua scripts, with an
+[official API](https://native-instruments.com/ni-tech-manuals/kontakt-api-reference-manual/en/introduction-and-setup), and a new
+Kontakt opens with its *default multi*. Together, that is enough:
+
+1. The standalone Kontakt 8 is started with a small Lua script, which opens the sound and saves it as a multi:
+
+   ```lua
+   local i = Kontakt.load_instrument("<path>.nki")
+   Kontakt.load_snapshot(i, "<path>.nksn")        -- only for a snapshot
+   Kontakt.save_multi("<path>.nkm", { mode = "patch", absolute_paths = true })
+   ```
+
+   "Patch" means settings only, without the samples. Then the standalone Kontakt is closed.
+2. A MIDI track is added in Live. Kontakt's own default multi is backed up, and the saved multi takes its place.
+3. Live creates a new Kontakt 8 on that track. It opens with the default multi, which is now the sound.
+4. The original default multi is put back, and its checksum is compared. The temporary multi is deleted.
+
+**Protection stays as it is.** Kontakt opens the library itself, so it must be able to open it normally. Nothing is decrypted, and if
+the saved multi of a protected sound is not marked as protected too, it is deleted and the loading stops.
+
+**If it is interrupted** between steps 2 and 4, for example by a crash, the sound stays Kontakt's default until the loader is
+started again, which puts the original back first.
+
+### What it needs
+
+- Windows, Kontakt 8 as standalone program and VST3, and Python. Tried with Kontakt 8.13.1 and Live 12.4.
+- Ableton Live open, not playing or recording, with LiveBridge connected.
+- For way 1, a Kontakt 8 preset saved once by hand, as the template.
+- For way 2, in the standalone Kontakt: *Developer Options* switched on, and the audio driver set to *WASAPI (Shared Mode)*, so that
+  it doesn't take the sound device away from Live. Developer Options let Kontakt scripts change files and start programs on the PC,
+  so run only scripts you trust.
+
+### Limits
+
+- Way 2 has loaded two protected instruments and one snapshot. Two of these ran as a single command and took 26 and 37 seconds;
+  about 20 of those were probably because Live's audio had stopped. The settings matched where they were compared, but nobody has checked by ear yet.
+- One sound at a time, always on a new track. Don't add a Kontakt by hand while a sound is loading: it could open with that sound.
+- Multis (`.nkm`) can't be loaded, nor snapshots whose instrument is unknown. Instruments from old Kontakt versions may be refused.
+- A message in Kontakt, such as one about missing samples, probably stops the loading after two minutes.
 
 ## Without Claude
 
